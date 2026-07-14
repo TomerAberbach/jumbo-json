@@ -1,0 +1,16 @@
+{
+  "extraKnownMarketplaces": {
+    "profiler-md": {
+      "source": {
+        "source": "github",
+        "repo": "TomerAberbach/profiler-md",
+        "sparsePaths": [
+          ".claude-plugin"
+        ]
+      }
+    }
+  },
+  "enabledPlugins": {
+    "profiler-md@profiler-md": true
+  }
+}

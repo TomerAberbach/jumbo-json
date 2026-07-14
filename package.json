@@ -47,7 +47,7 @@
     "eslint-config-prettier": "^10.1.8",
     "fast-check": "^4.7.0",
     "prettier": "^3.8.3",
-    "profiler-md": "^0.2.0",
+    "profiler-md": "^0.10.2",
     "typescript-eslint": "^8.59.1"
   },
   "packageManager": "pnpm@10.27.0"
