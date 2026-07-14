@@ -1,9 +1,8 @@
 import { Byte, SimpleEscapeSequence, StringBytes } from './constants.ts';
 import { ParserContext } from './context.ts';
+import { decodeUtf8Slice } from './decode.ts';
 import { ParseError } from './error.ts';
 import { ParserState } from './types.ts';
-
-const decoder = new TextDecoder();
 
 const readUInt32LE = (buf: Uint8Array, index: number): number =>
   (buf[index]! |
@@ -12,8 +11,7 @@ const readUInt32LE = (buf: Uint8Array, index: number): number =>
     (buf[index + 3]! << 24)) >>>
   0;
 
-const asciiSlice = (buf: Uint8Array, start: number, end: number): string =>
-  decoder.decode(buf.subarray(start, end));
+const asciiSlice = decodeUtf8Slice;
 
 /**
  * Returns the index of the first byte that wasn't consumed
@@ -303,7 +301,7 @@ export function tokenize(
               );
             }
           } else if (char === Byte.Quote) {
-            ctx.endString(buf.subarray(chunkStart, i));
+            ctx.endString(buf, chunkStart, i);
             consumed = i + 1;
             stringClosed = true;
             break;

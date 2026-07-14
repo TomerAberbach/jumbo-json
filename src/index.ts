@@ -26,6 +26,28 @@ function concatUint8Arrays(chunks: Iterable<Uint8Array>): Uint8Array {
   return concatenated;
 }
 
+// Tokenizes directly from `chunk` when no bytes are buffered — the common
+// case — so the input isn't copied into `inputBuffer`. Only the unconsumed
+// tail (partial escapes or numbers) is buffered.
+const feedChunk = (
+  ctx: ParserContext,
+  inputBuffer: InputBuffer,
+  chunk: Uint8Array,
+): void => {
+  if (inputBuffer.length === 0) {
+    const consumed = tokenize(ctx, chunk, chunk.length);
+    ctx.chunkBaseOffset += consumed;
+    if (consumed < chunk.length) {
+      inputBuffer.push(chunk.subarray(consumed));
+    }
+  } else {
+    inputBuffer.push(chunk);
+    const consumed = tokenize(ctx, inputBuffer.bytes, inputBuffer.length);
+    ctx.chunkBaseOffset += consumed;
+    inputBuffer.shift(consumed);
+  }
+};
+
 const finishParse = <T>(ctx: ParserContext, inputBuffer: InputBuffer): T => {
   const consumed = tokenize(ctx, inputBuffer.bytes, inputBuffer.length, true);
   ctx.chunkBaseOffset += consumed;
@@ -101,10 +123,7 @@ function parse<T = unknown>(
 
   const chunks = ArrayBuffer.isView(input) ? [input] : input;
   for (const chunk of chunks) {
-    inputBuffer.push(chunk);
-    const consumed = tokenize(ctx, inputBuffer.bytes, inputBuffer.length);
-    ctx.chunkBaseOffset += consumed;
-    inputBuffer.shift(consumed);
+    feedChunk(ctx, inputBuffer, chunk);
   }
 
   return finishParse(ctx, inputBuffer);
@@ -167,10 +186,7 @@ async function parseAsync<T = unknown>(
       const { done, value } = await reader.read();
       if (done) break;
 
-      inputBuffer.push(value);
-      const consumed = tokenize(ctx, inputBuffer.bytes, inputBuffer.length);
-      ctx.chunkBaseOffset += consumed;
-      inputBuffer.shift(consumed);
+      feedChunk(ctx, inputBuffer, value);
     }
   } finally {
     reader.releaseLock();

@@ -1,7 +1,6 @@
 import type { Frame } from './types.ts';
+import { decodeUtf8Slice } from './decode.ts';
 import { FrameKind, ParserState } from './types.ts';
-
-const decoder = new TextDecoder();
 
 export class ParserContext {
   chunkBaseOffset: number;
@@ -78,16 +77,16 @@ export class ParserContext {
     this.stringChunks.push(chunk);
   }
 
-  endString(lastChunk: Uint8Array) {
+  endString(buf: Uint8Array, start: number, end: number) {
     let result: string;
     if (this.stringChunks.length === 0) {
-      result = decoder.decode(lastChunk);
+      result = decodeUtf8Slice(buf, start, end);
     } else {
-      this.stringChunks.push(lastChunk);
       result = '';
       for (const c of this.stringChunks) {
-        result += typeof c === 'string' ? c : decoder.decode(c);
+        result += typeof c === 'string' ? c : decodeUtf8Slice(c, 0, c.length);
       }
+      result += decodeUtf8Slice(buf, start, end);
     }
     if (this.parsingObjectKey) {
       this.parsingObjectKey = false;

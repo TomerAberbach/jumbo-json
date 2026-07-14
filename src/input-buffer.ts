@@ -2,7 +2,9 @@ export class InputBuffer {
   private _buf: Uint8Array;
   private _len: number;
 
-  constructor(capacity = 64 * 1024) {
+  // Chunks are usually tokenized without being buffered, so the buffer only
+  // holds small unconsumed tails; start small and grow on demand.
+  constructor(capacity = 1024) {
     this._buf = new Uint8Array(capacity);
     this._len = 0;
   }
