@@ -1,4 +1,4 @@
-const decoder = new TextDecoder();
+const decoder = new TextDecoder('utf-8', { ignoreBOM: true });
 
 // `TextDecoder.decode` has a large fixed per-call overhead, which dominates
 // for the short slices produced by keys, numbers, and escape sequences.

@@ -217,6 +217,14 @@ describe('strings', () => {
   }
 
   multiMethodTest(
+    'leading byte order mark in a string is preserved',
+    '"\uFEFFa"',
+    async (parse) => {
+      assert.equal(await parse(), '\uFEFFa');
+    },
+  );
+
+  multiMethodTest(
     'unescaped control character throws',
     ['"\x01"', '"\x09"', '"\x1f"'],
     async (parse) => {
