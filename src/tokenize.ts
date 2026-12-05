@@ -318,10 +318,11 @@ export function tokenize(
           if (isLastChunk) {
             throw ParseError.unexpectedEndOfInput(ctx.chunkBaseOffset + i);
           }
-          if (i > chunkStart) {
-            ctx.addStringChunk(buf.slice(chunkStart, i));
+          const charEnd = completeUtf8End(buf, chunkStart, i);
+          if (charEnd > chunkStart) {
+            ctx.addStringChunk(buf.slice(chunkStart, charEnd));
           }
-          return i;
+          return charEnd;
         }
         continue;
       }
@@ -422,6 +423,27 @@ const isNumberChar = (char: number): boolean =>
   char === Byte.UpperE ||
   char === Byte.Minus ||
   char === Byte.Plus;
+
+/**
+ * Returns `end`, or the start of the UTF-8 sequence that `end` truncates.
+ */
+const completeUtf8End = (
+  buf: Uint8Array,
+  start: number,
+  end: number,
+): number => {
+  const earliestLead = Math.max(start, end - 3);
+  for (let i = end - 1; i >= earliestLead; i--) {
+    const byte = buf[i]!;
+    const isContinuation = byte >= 0x80 && byte < 0xc0;
+    if (isContinuation) continue;
+
+    const sequenceLength =
+      byte >= 0xf0 ? 4 : byte >= 0xe0 ? 3 : byte >= 0xc0 ? 2 : 1;
+    return i + sequenceLength > end ? i : end;
+  }
+  return end;
+};
 
 const ws = (buf: Uint8Array, index: number, end: number): number => {
   while (index < end) {

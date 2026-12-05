@@ -206,6 +206,16 @@ describe('strings', () => {
     }
   });
 
+  for (const char of ['é', '日', '😀']) {
+    for (const chunkSize of [1, 2, 3, 4]) {
+      test(`${char} spanning ${chunkSize}-byte chunks is preserved`, () => {
+        const value = JumboJSON.parse(strToIterable(`"a${char}b"`, chunkSize));
+
+        assert.equal(value, `a${char}b`);
+      });
+    }
+  }
+
   multiMethodTest(
     'unescaped control character throws',
     ['"\x01"', '"\x09"', '"\x1f"'],
