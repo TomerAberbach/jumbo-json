@@ -50,6 +50,7 @@ export function tokenize(
         throw ParseError.expectedEndOfInput(ctx.chunkBaseOffset + consumed);
       }
 
+      case ParserState.ExpectValueOrClose:
       case ParserState.ExpectValue: {
         consumed = ws(buf, consumed, end);
         if (consumed >= end) {
@@ -91,7 +92,10 @@ export function tokenize(
           ctx.startArray();
           consumed += 1;
           continue;
-        } else if (char === Byte.RightBracket) {
+        } else if (
+          char === Byte.RightBracket &&
+          ctx.state === ParserState.ExpectValueOrClose
+        ) {
           ctx.endArray();
           consumed += 1;
           continue;

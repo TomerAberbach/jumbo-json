@@ -463,6 +463,14 @@ describe('arrays', () => {
       assert.equal(JSON.stringify(value), '[[true,[false,[null]]]]');
     },
   );
+
+  multiMethodTest(
+    'closing bracket in place of a value throws',
+    ['[1,]', '[1, ]', '[[1,],2]', '{"a":]', '[{"a":]', ']'],
+    async (parse) => {
+      await assert.rejects(parse(), /valid JSON/i);
+    },
+  );
 });
 
 describe('round-trip', () => {

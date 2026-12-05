@@ -35,7 +35,7 @@ export class ParserContext {
 
   startArray() {
     this.frames.push({ kind: FrameKind.Array, value: [] });
-    this.state = ParserState.ExpectValue;
+    this.state = ParserState.ExpectValueOrClose;
   }
 
   endArray() {
