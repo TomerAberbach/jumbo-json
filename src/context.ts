@@ -113,20 +113,28 @@ export class ParserContext {
         break;
 
       case FrameKind.Object:
-        if (frame.pendingKey === '__proto__') {
-          // Assigning `__proto__` via normal assignment would modify the
-          // protoype instead of adding an own property.
-          Object.defineProperty(frame.value, frame.pendingKey, {
-            value,
-            writable: true,
-            enumerable: true,
-            configurable: true,
-          });
-        } else {
-          frame.value[frame.pendingKey] = value;
-        }
+        setOwnProperty(frame.value, frame.pendingKey, value);
         this.state = ParserState.ExpectCommaOrClose;
         break;
     }
   }
 }
+
+const setOwnProperty = (
+  object: Record<string, unknown>,
+  key: string,
+  value: unknown,
+): void => {
+  if (key === '__proto__') {
+    // Assigning `__proto__` via normal assignment would modify the
+    // protoype instead of adding an own property.
+    Object.defineProperty(object, key, {
+      value,
+      writable: true,
+      enumerable: true,
+      configurable: true,
+    });
+  } else {
+    object[key] = value;
+  }
+};
