@@ -36,6 +36,8 @@ export function tokenize(
     return 0;
   }
 
+  ctx.runParser.startBuffer();
+
   let consumed = 0;
   while (consumed < end) {
     switch (ctx.state) {
@@ -52,6 +54,14 @@ export function tokenize(
         consumed = ws(buf, consumed, end);
         if (consumed >= end) {
           return consumed;
+        }
+
+        if (ctx.isInArray) {
+          const runEnd = ctx.runParser.parse(ctx, buf, consumed, end);
+          if (runEnd > consumed) {
+            consumed = runEnd;
+            continue;
+          }
         }
 
         const char = buf[consumed]!;
@@ -104,6 +114,12 @@ export function tokenize(
         if (consumed >= end) {
           return consumed;
         }
+        const runEnd = ctx.runParser.parse(ctx, buf, consumed, end);
+        if (runEnd > consumed) {
+          consumed = runEnd;
+          continue;
+        }
+
         const char = buf[consumed]!;
         if (char === Byte.RightBrace) {
           ctx.endObject();
@@ -122,6 +138,12 @@ export function tokenize(
         if (consumed >= end) {
           return consumed;
         }
+        const runEnd = ctx.runParser.parse(ctx, buf, consumed, end);
+        if (runEnd > consumed) {
+          consumed = runEnd;
+          continue;
+        }
+
         const char = buf[consumed]!;
         if (char === Byte.Quote) {
           consumed += 1;

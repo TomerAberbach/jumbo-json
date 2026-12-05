@@ -1,9 +1,11 @@
 import type { Frame } from './types.ts';
 import { decodeUtf8Slice } from './decode.ts';
+import { RunParser } from './run-parser.ts';
 import { FrameKind, ParserState } from './types.ts';
 
 export class ParserContext {
   chunkBaseOffset: number;
+  readonly runParser = new RunParser();
   frames: Frame[];
   state: ParserState[keyof ParserState];
   private stringChunks: (Uint8Array | string)[];
@@ -97,6 +99,27 @@ export class ParserContext {
     } else {
       this.commit(result);
     }
+  }
+
+  /** The current frame must be an array. */
+  commitElements(elements: unknown[]) {
+    const frame = this.frames[this.frames.length - 1]!;
+    const array = (frame as Extract<Frame, { kind: FrameKind['Array'] }>).value;
+    for (const element of elements) {
+      array.push(element);
+    }
+    this.state = ParserState.ExpectCommaOrClose;
+  }
+
+  /** The current frame must be an object. */
+  commitMembers(members: Record<string, unknown>) {
+    const frame = this.frames[this.frames.length - 1]!;
+    const object = (frame as Extract<Frame, { kind: FrameKind['Object'] }>)
+      .value;
+    for (const key of Object.keys(members)) {
+      setOwnProperty(object, key, members[key]);
+    }
+    this.state = ParserState.ExpectCommaOrClose;
   }
 
   commit(value: unknown) {
