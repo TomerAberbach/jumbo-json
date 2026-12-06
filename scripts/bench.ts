@@ -11,6 +11,17 @@ function* toChunks(bytes: Uint8Array, chunkSize: number): Iterable<Uint8Array> {
   }
 }
 
+const toStream = (chunks: Iterable<Uint8Array>): ReadableStream<Uint8Array> => {
+  const iterator = chunks[Symbol.iterator]();
+  return new ReadableStream({
+    pull: (controller) => {
+      const { done, value } = iterator.next();
+      if (done) controller.close();
+      else controller.enqueue(value);
+    },
+  });
+};
+
 type Document = { bytes: Uint8Array; chunkSize: number };
 
 /** Many small documents in tiny chunks, where most keys are unique. */
@@ -96,6 +107,22 @@ if (workload === undefined) {
     `Expected one of ${Object.keys(workloads).join(', ')}, found ${workloadName}`,
   );
 }
+
+const parsers: Record<string, (document: Document) => unknown> = {
+  jumbo: ({ bytes, chunkSize }) => JumboJSON.parse(toChunks(bytes, chunkSize)),
+  stream: ({ bytes, chunkSize }) =>
+    JumboJSON.parseAsync(toStream(toChunks(bytes, chunkSize))),
+  native: ({ bytes }) => JSON.parse(new TextDecoder().decode(bytes)),
+};
+
+const parserName = process.argv[3] ?? 'jumbo';
+const parse = parsers[parserName];
+if (parse === undefined) {
+  throw new Error(
+    `Expected one of ${Object.keys(parsers).join(', ')}, found ${parserName}`,
+  );
+}
+
 const documents = workload();
 
 const session = new Session();
@@ -103,8 +130,8 @@ session.connect();
 await session.post('Profiler.enable');
 await session.post('Profiler.start');
 
-for (const { bytes, chunkSize } of documents) {
-  JumboJSON.parse(toChunks(bytes, chunkSize));
+for (const document of documents) {
+  await parse(document);
 }
 
 const { profile } = await session.post('Profiler.stop');
