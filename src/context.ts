@@ -6,6 +6,7 @@ import { FrameKind, ParserState } from './types.ts';
 export class ParserContext {
   chunkBaseOffset: number;
   readonly runParser = new RunParser();
+  numberOffset: number;
   frames: Frame[];
   state: ParserState[keyof ParserState];
   private stringChunks: (Uint8Array | string)[];
@@ -14,6 +15,7 @@ export class ParserContext {
 
   constructor() {
     this.chunkBaseOffset = 0;
+    this.numberOffset = 0;
     this.frames = [{ kind: FrameKind.Root, value: undefined }];
     this.state = ParserState.ExpectValue;
     this.stringChunks = [];
@@ -51,7 +53,8 @@ export class ParserContext {
     this.commit(this.frames.pop()!.value);
   }
 
-  startNumber() {
+  startNumber(offset: number) {
+    this.numberOffset = offset;
     this.numberChunks = [];
     this.state = ParserState.Number;
   }

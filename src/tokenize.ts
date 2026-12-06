@@ -30,7 +30,7 @@ export function tokenize(
   if (isLastChunk && end === 0 && ctx.state === ParserState.Number) {
     const str = ctx.getNumberSoFar();
     if (!NUMBER_RE.test(str)) {
-      throw ParseError.expected(ctx.chunkBaseOffset, 'valid number', str);
+      throw ParseError.expected(ctx.numberOffset, 'valid number', str);
     }
     ctx.commit(Number(str));
     return 0;
@@ -107,7 +107,7 @@ export function tokenize(
           char === Byte.Minus ||
           (char >= Byte.Zero && char <= Byte.Nine)
         ) {
-          ctx.startNumber();
+          ctx.startNumber(ctx.chunkBaseOffset + consumed);
           continue;
         }
         break;
@@ -221,11 +221,7 @@ export function tokenize(
         if (i < end || isLastChunk) {
           const str = ctx.getNumberSoFar() + asciiSlice(buf, consumed, i);
           if (!NUMBER_RE.test(str)) {
-            throw ParseError.expected(
-              ctx.chunkBaseOffset + consumed,
-              'valid number',
-              str,
-            );
+            throw ParseError.expected(ctx.numberOffset, 'valid number', str);
           }
           ctx.commit(Number(str));
           consumed = i;

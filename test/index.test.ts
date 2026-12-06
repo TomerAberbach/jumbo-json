@@ -320,6 +320,19 @@ describe('numbers', () => {
     }
   });
 
+  for (const [text, offset] of [
+    ['[12345.]', 1],
+    ['12345.', 0],
+  ] as const) {
+    for (const chunkSize of [1, 3, 8]) {
+      test(`invalid number in ${text} in ${chunkSize}-byte chunks throws with its start`, () => {
+        assert.throws(() => JumboJSON.parse(strToIterable(text, chunkSize)), {
+          offset,
+        });
+      });
+    }
+  }
+
   multiMethodTest('leading zero is invalid', ['01', '01.5'], async (parse) => {
     await assert.rejects(parse(), /valid number|Unexpected number in JSON/i);
   });
