@@ -29,6 +29,22 @@ const parseNatively = <T>(inputBuffer: InputBuffer): T =>
     new TextDecoder().decode(inputBuffer.bytes.subarray(0, inputBuffer.length)),
   );
 
+const forEachChunk = async (
+  stream: ReadableStream<Uint8Array>,
+  callback: (chunk: Uint8Array) => void,
+): Promise<void> => {
+  const reader = stream.getReader();
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      callback(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+};
+
 // Tokenizes directly from `chunk` when no bytes are buffered — the common
 // case — so the input isn't copied into `inputBuffer`. Only the unconsumed
 // tail (partial escapes or numbers) is buffered.
@@ -170,33 +186,13 @@ async function parseAsync<T = unknown>(
 
   if (sizeHint !== undefined && sizeHint <= streamingThreshold) {
     const inputBuffer = new InputBuffer(Math.max(sizeHint, 1));
-    const reader = input.getReader();
-    try {
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        inputBuffer.push(value);
-      }
-    } finally {
-      reader.releaseLock();
-    }
+    await forEachChunk(input, (chunk) => inputBuffer.push(chunk));
     return parseNatively(inputBuffer);
   }
 
   const inputBuffer = new InputBuffer();
   const ctx = new ParserContext();
-  const reader = input.getReader();
-
-  try {
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-
-      feedChunk(ctx, inputBuffer, value);
-    }
-  } finally {
-    reader.releaseLock();
-  }
+  await forEachChunk(input, (chunk) => feedChunk(ctx, inputBuffer, chunk));
 
   return finishParse(ctx, inputBuffer);
 }
