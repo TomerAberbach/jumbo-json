@@ -2,6 +2,8 @@ import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as fc from 'fast-check';
 import { JumboJSON } from '../src/index.ts';
+import { corruptedJsonText, jsonText } from './arbitraries.ts';
+import { outcomeOf } from './outcome.ts';
 
 const encoder = new TextEncoder();
 
@@ -32,6 +34,19 @@ function* strToIterable(
     yield encoded.subarray(i, i + chunkSize);
   }
 }
+
+/** Decodes as the native path does, ignoring a byte order mark. */
+const roundTripUtf8 = (text: string): string =>
+  new TextDecoder().decode(encoder.encode(text));
+
+const errorOffsetOf = (parse: () => unknown): number | undefined => {
+  try {
+    parse();
+    return undefined;
+  } catch (error) {
+    return (error as { offset: number }).offset;
+  }
+};
 
 const multiMethodTest = (
   testName: string,
@@ -582,13 +597,49 @@ describe('sizeHint', () => {
   });
 });
 
-describe('round-trip', () => {
-  test('arbitrary JSON round-trips through the streaming parser', () => {
+describe('properties', () => {
+  const chunkSize = fc.integer({ min: 1, max: 32 });
+
+  test('valid document streams to the same value as JSON.parse', () => {
     fc.assert(
-      fc.property(fc.json(), (jsonString) => {
-        const result = JumboJSON.parse(strToIterable(jsonString));
-        assert.deepStrictEqual(result, JSON.parse(jsonString));
+      fc.property(jsonText, chunkSize, (text, chunkSize) => {
+        const value = JumboJSON.parse(strToIterable(text, chunkSize));
+
+        assert.deepStrictEqual(value, JSON.parse(text));
       }),
+      { numRuns: 1000 },
+    );
+  });
+
+  test('corrupted document streams to the same outcome as JSON.parse', () => {
+    fc.assert(
+      fc.property(corruptedJsonText, chunkSize, (text, chunkSize) => {
+        const outcome = outcomeOf(() =>
+          JumboJSON.parse(strToIterable(text, chunkSize)),
+        );
+
+        assert.deepStrictEqual(
+          outcome,
+          outcomeOf(() => JSON.parse(roundTripUtf8(text))),
+        );
+      }),
+      { numRuns: 1000 },
+    );
+  });
+
+  test('error offset is the same at any chunk size', () => {
+    fc.assert(
+      fc.property(corruptedJsonText, chunkSize, (text, chunkSize) => {
+        const offset = errorOffsetOf(() =>
+          JumboJSON.parse(strToIterable(text, chunkSize)),
+        );
+
+        assert.equal(
+          offset,
+          errorOffsetOf(() => JumboJSON.parse(strToIterable(text, Infinity))),
+        );
+      }),
+      { numRuns: 1000 },
     );
   });
 });

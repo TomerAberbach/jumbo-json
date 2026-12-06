@@ -2,6 +2,8 @@ import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as fc from 'fast-check';
 import { JumboJSON } from '../src/index.ts';
+import { corruptedJsonText } from './arbitraries.ts';
+import { outcomeOf } from './outcome.ts';
 
 const encoder = new TextEncoder();
 
@@ -38,6 +40,27 @@ describe('runs', () => {
             assert.deepStrictEqual(result, JSON.parse(text));
           },
         ),
+      );
+    });
+  }
+
+  for (const [name, wrap] of [
+    ['element', (text: string) => `[${text},${padding},${text}]`],
+    ['member', (text: string) => `{"a":${text},"b":${padding},"c":${text}}`],
+  ] as const) {
+    test(`corrupted ${name} has the same outcome as JSON.parse`, () => {
+      fc.assert(
+        fc.property(corruptedJsonText, (corrupted) => {
+          const text = wrap(corrupted);
+
+          const outcome = outcomeOf(() => parseInChunks(text, Infinity));
+
+          assert.deepStrictEqual(
+            outcome,
+            outcomeOf(() => JSON.parse(text)),
+          );
+        }),
+        { numRuns: 1000 },
       );
     });
   }
