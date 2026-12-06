@@ -607,6 +607,35 @@ describe('reused buffer', () => {
 
     assert.deepEqual(value, expected);
   });
+
+  test('with a size hint parses', () => {
+    const value = JumboJSON.parse(strToReusedBuffer(text), {
+      sizeHint: text.length,
+    });
+
+    assert.deepEqual(value, expected);
+  });
+
+  test('from a stream with a size hint parses', async () => {
+    // Without a queue, the stream overwrites the buffer only on the next read
+    const chunks = strToReusedBuffer(text)[Symbol.iterator]();
+    const stream = new ReadableStream<Uint8Array>(
+      {
+        pull: (controller) => {
+          const { done, value } = chunks.next();
+          if (done) controller.close();
+          else controller.enqueue(value);
+        },
+      },
+      { highWaterMark: 0 },
+    );
+
+    const value = await JumboJSON.parseAsync(stream, {
+      sizeHint: text.length,
+    });
+
+    assert.deepEqual(value, expected);
+  });
 });
 
 describe('sizeHint', () => {

@@ -13,18 +13,20 @@ export interface ParseOptions {
   streamingThreshold?: number;
 }
 
-function concatUint8Arrays(chunks: Iterable<Uint8Array>): Uint8Array {
-  const chunkArray = Array.isArray(chunks) ? chunks : [...chunks];
-  const concatenated = new Uint8Array(
-    chunkArray.reduce((n, c) => n + c.length, 0),
-  );
+function concatUint8Arrays(chunks: Uint8Array[]): Uint8Array {
+  const concatenated = new Uint8Array(chunks.reduce((n, c) => n + c.length, 0));
   let offset = 0;
-  for (const chunk of chunkArray) {
+  for (const chunk of chunks) {
     concatenated.set(chunk, offset);
     offset += chunk.length;
   }
   return concatenated;
 }
+
+const parseNatively = <T>(inputBuffer: InputBuffer): T =>
+  JSON.parse(
+    new TextDecoder().decode(inputBuffer.bytes.subarray(0, inputBuffer.length)),
+  );
 
 // Tokenizes directly from `chunk` when no bytes are buffered — the common
 // case — so the input isn't copied into `inputBuffer`. Only the unconsumed
@@ -111,11 +113,14 @@ function parse<T = unknown>(
   }
 
   if (sizeHint !== undefined && sizeHint <= streamingThreshold) {
-    return JSON.parse(
-      new TextDecoder().decode(
-        ArrayBuffer.isView(input) ? input : concatUint8Arrays(input),
-      ),
-    );
+    if (ArrayBuffer.isView(input)) {
+      return JSON.parse(new TextDecoder().decode(input));
+    }
+    const inputBuffer = new InputBuffer(Math.max(sizeHint, 1));
+    for (const chunk of input) {
+      inputBuffer.push(chunk);
+    }
+    return parseNatively(inputBuffer);
   }
 
   const inputBuffer = new InputBuffer();
@@ -163,18 +168,18 @@ async function parseAsync<T = unknown>(
   }
 
   if (sizeHint !== undefined && sizeHint <= streamingThreshold) {
-    const chunks: Uint8Array[] = [];
+    const inputBuffer = new InputBuffer(Math.max(sizeHint, 1));
     const reader = input.getReader();
     try {
       while (true) {
         const { done, value } = await reader.read();
         if (done) break;
-        chunks.push(value);
+        inputBuffer.push(value);
       }
     } finally {
       reader.releaseLock();
     }
-    return JSON.parse(new TextDecoder().decode(concatUint8Arrays(chunks)));
+    return parseNatively(inputBuffer);
   }
 
   const inputBuffer = new InputBuffer();
