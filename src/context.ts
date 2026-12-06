@@ -151,15 +151,17 @@ const setOwnProperty = (
   key: string,
   value: unknown,
 ): void => {
-  if (key === '__proto__') {
-    // Assigning `__proto__` via normal assignment would modify the
-    // protoype instead of adding an own property.
+  if (key in Object.prototype) {
+    // Assignment would call an inherited setter, such as that of `__proto__`,
+    // or throw for an inherited read-only property.
     Object.defineProperty(object, key, {
+      // A descriptor must not inherit `get` or `set` from `Object.prototype`
+      __proto__: null,
       value,
       writable: true,
       enumerable: true,
       configurable: true,
-    });
+    } as PropertyDescriptor);
   } else {
     object[key] = value;
   }

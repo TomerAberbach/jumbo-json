@@ -487,6 +487,34 @@ describe('objects', () => {
   );
 });
 
+describe('keys defined on Object.prototype', () => {
+  for (const [name, descriptor] of [
+    ['read-only property', { value: 0, writable: false }],
+    ['setter', { set: () => {} }],
+  ] as const) {
+    test(`${name} is shadowed by an own property`, (t) => {
+      t.after(() => Reflect.deleteProperty(Object.prototype, 'inherited'));
+      Object.defineProperty(Object.prototype, 'inherited', {
+        ...descriptor,
+        configurable: true,
+      });
+
+      const value = JumboJSON.parse(strToIterable('{"inherited":1}'));
+
+      assert.deepEqual(Object.entries(value as object), [['inherited', 1]]);
+    });
+  }
+});
+
+test('key is an own property when Object.prototype has a get property', (t) => {
+  t.after(() => Reflect.deleteProperty(Object.prototype, 'get'));
+  Object.assign(Object.prototype, { get: () => {} });
+
+  const value = JumboJSON.parse(strToIterable('{"get":1}'));
+
+  assert.deepEqual(Object.entries(value as object), [['get', 1]]);
+});
+
 describe('arrays', () => {
   multiMethodTest('empty array', ['[]', '[ ]', ' []', '[] '], async (parse) => {
     const value = await parse();
