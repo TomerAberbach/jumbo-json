@@ -702,6 +702,36 @@ describe('invalid stream', () => {
   }
 });
 
+describe('generator', () => {
+  const text = JSON.stringify(
+    Array.from({ length: 10_000 }, (_, id) => ({ id, name: `é ${id}` })),
+  );
+
+  for (const chunkSize of [7, 1400, 40_000, 64 * 1024, Infinity]) {
+    test(`large document in ${chunkSize}-byte chunks parses`, () => {
+      const value = JumboJSON.parse(strToIterable(text, chunkSize));
+
+      assert.deepStrictEqual(value, JSON.parse(text));
+    });
+
+    test(`cut off document in ${chunkSize}-byte chunks partially parses`, () => {
+      const { value } = JumboJSON.parsePartial(
+        strToIterable(text.slice(0, -1), chunkSize),
+      );
+
+      assert.deepStrictEqual(value, JSON.parse(text));
+    });
+
+    test(`error in ${chunkSize}-byte chunks has its offset`, () => {
+      const chunks = strToIterable(`${text}?`, chunkSize);
+
+      assert.throws(() => JumboJSON.parse(chunks), {
+        offset: Buffer.byteLength(text),
+      });
+    });
+  }
+});
+
 describe('reused buffer', () => {
   const text = '["abcdefghij\\nklmnop",123456789]';
   const expected = ['abcdefghij\nklmnop', 123456789];

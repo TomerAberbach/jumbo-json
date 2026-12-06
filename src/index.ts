@@ -10,7 +10,7 @@ const DEFAULT_NATIVE_THRESHOLD = 512 * 1024 * 1024 - 24;
 export interface ParseOptions {
   /** Byte length of the stream, when known ahead of time. Used to decide whether to fall back to native `JSON.parse`. */
   sizeHint?: number;
-  /** Inputs at or below this byte size are parsed with native `JSON.parse` instead of the streaming parser. Defaults to V8's maximum string length, 24 bytes under 512 MiB. */
+  /** Inputs at or below this byte size are parsed with native `JSON.parse` instead of the streaming parser. A short `Iterable` may be too, whatever its threshold. Defaults to V8's maximum string length, 24 bytes under 512 MiB. */
   streamingThreshold?: number;
 }
 
@@ -71,9 +71,42 @@ const feedChunk = (
     }
   } else {
     inputBuffer.push(chunk);
-    const consumed = tokenize(ctx, inputBuffer.bytes, inputBuffer.length);
-    ctx.chunkBaseOffset += consumed;
-    inputBuffer.shift(consumed);
+    feedBufferedBytes(ctx, inputBuffer);
+  }
+};
+
+const feedBufferedBytes = (
+  ctx: ParserContext,
+  inputBuffer: InputBuffer,
+): void => {
+  const consumed = tokenize(ctx, inputBuffer.bytes, inputBuffer.length);
+  ctx.chunkBaseOffset += consumed;
+  inputBuffer.shift(consumed);
+};
+
+// Runs of elements and members must be within a buffer to be parsed natively.
+const MIN_JOINED_LENGTH = 64 * 1024;
+
+/**
+ * Leaves up to {@link MIN_JOINED_LENGTH} bytes in `inputBuffer`.
+ *
+ * Delays an error until enough chunks arrive.
+ */
+const joinAndFeedChunks = (
+  ctx: ParserContext,
+  inputBuffer: InputBuffer,
+  chunks: Iterable<Uint8Array>,
+): void => {
+  for (const chunk of chunks) {
+    if (inputBuffer.length + chunk.length < MIN_JOINED_LENGTH) {
+      inputBuffer.push(chunk);
+      continue;
+    }
+    if (chunk.length >= MIN_JOINED_LENGTH) {
+      // Empties the buffer where possible, so a huge chunk isn't copied into it
+      feedBufferedBytes(ctx, inputBuffer);
+    }
+    feedChunk(ctx, inputBuffer, chunk);
   }
 };
 
@@ -120,6 +153,9 @@ const escapeLoneSurrogates = (text: string): string =>
 
 /**
  * Parses a JSON document from a synchronous source.
+ *
+ * Reads up to 64 KiB of an `Iterable` before parsing it, so an error in the
+ * document may be thrown later than the chunk that contains it.
  *
  * For large inputs, a custom streaming parser is used to avoid materializing
  * the entire document in memory at once. Inputs at or below `streamingThreshold`
@@ -173,11 +209,20 @@ function parse<T = unknown>(
   const inputBuffer = new InputBuffer();
   const ctx = new ParserContext();
 
-  const chunks = ArrayBuffer.isView(input) ? [input] : input;
-  for (const chunk of chunks) {
-    feedChunk(ctx, inputBuffer, chunk);
+  if (ArrayBuffer.isView(input)) {
+    feedChunk(ctx, inputBuffer, input);
+    return finishParse(ctx, inputBuffer);
   }
 
+  joinAndFeedChunks(ctx, inputBuffer, input);
+  if (ctx.state === ParserState.ExpectByteOrderMarkOrValue) {
+    // The whole document is in the buffer
+    try {
+      return parseNatively(inputBuffer);
+    } catch {
+      // An error from `JSON.parse` lacks the byte offset
+    }
+  }
   return finishParse(ctx, inputBuffer);
 }
 
@@ -244,16 +289,16 @@ const parsePartial = <T = unknown>(
   const inputBuffer = new InputBuffer();
   const ctx = new ParserContext();
 
-  let chunks: Iterable<Uint8Array>;
   if (typeof input === 'string') {
     // As in `JSON.parse`, only bytes can start with a byte order mark
     ctx.state = ParserState.ExpectValue;
-    chunks = [new TextEncoder().encode(escapeLoneSurrogates(input))];
+    const bytes = new TextEncoder().encode(escapeLoneSurrogates(input));
+    feedChunk(ctx, inputBuffer, bytes);
+  } else if (ArrayBuffer.isView(input)) {
+    feedChunk(ctx, inputBuffer, input);
   } else {
-    chunks = ArrayBuffer.isView(input) ? [input] : input;
-  }
-  for (const chunk of chunks) {
-    feedChunk(ctx, inputBuffer, chunk);
+    joinAndFeedChunks(ctx, inputBuffer, input);
+    feedBufferedBytes(ctx, inputBuffer);
   }
 
   return finishPartialParse(ctx, inputBuffer);
