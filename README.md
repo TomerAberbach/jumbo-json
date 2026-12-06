@@ -21,11 +21,12 @@ automatically.
 
 ## Usage
 
-jumbo-json exposes two methods:
+jumbo-json exposes these methods:
 
 - **`JumboJSON.parse`**: synchronous, accepts a `string`, `Uint8Array`, or `Iterable<Uint8Array>`
 - **`JumboJSON.parseAsync`**:
   asynchronous, accepts a [`ReadableStream<Uint8Array>`](https://developer.mozilla.org/en-US/docs/Web/API/ReadableStream) or [`Blob`](https://developer.mozilla.org/en-US/docs/Web/API/Blob)
+- **`JumboJSON.parsePartial`** and **`JumboJSON.parsePartialAsync`**: the same, for [incomplete documents](#parse-an-incomplete-document)
 
 Passing a `Blob` to `parseAsync` is preferred over a stream because [its size is known](https://developer.mozilla.org/en-US/docs/Web/API/Blob/size) ahead of time.
 
@@ -101,6 +102,38 @@ const data = JumboJSON.parse(iterableOfChunks, {
   streamingThreshold: Infinity,
 });
 ```
+
+### Parse an incomplete document
+
+Use `parsePartial`, or `parsePartialAsync` for a `Blob` or stream, when the
+document may be cut off:
+
+```js
+JumboJSON.parsePartial('{"users":[{"id":1,"name":"Al');
+// { complete: false, value: { users: [{ id: 1 }] } }
+
+JumboJSON.parsePartial('{"users":[{"id":1,"name":"Al"}]}');
+// { complete: true, value: { users: [{ id: 1, name: 'Al' }] } }
+```
+
+`complete` is whether the document has ended, so that only whitespace could follow
+it.
+
+Incomplete arrays and objects are kept. An incomplete string or number is
+dropped, and an incomplete `true`, `false`, or `null` is completed:
+
+| Input     | `value`     | Reason                                |
+| --------- | ----------- | ------------------------------------- |
+| `[1,2,3`  | `[1,2]`     | `3` could become `32`                 |
+| `[1,2,3,` | `[1,2,3]`   | The comma ends the number             |
+| `["ab`    | `[]`        | The string could have more characters |
+| `[tru`    | `[true]`    | Only `true` starts with `tru`         |
+| `{"a":`   | `{}`        | The key has no value yet              |
+| `12`      | `undefined` | `12` could become `123`               |
+
+Input that no continuation would make valid, such as `[1,]`, throws a
+`SyntaxError`. `parsePartialAsync` also rejects if the stream errors, such as when
+a connection drops.
 
 ### Parse from a stream
 

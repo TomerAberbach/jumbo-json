@@ -53,6 +53,12 @@ export class ParserContext {
     this.commit(this.frames.pop()!.value);
   }
 
+  endContainers() {
+    while (this.isNotInRoot) {
+      this.commit(this.frames.pop()!.value);
+    }
+  }
+
   startNumber(offset: number) {
     this.numberOffset = offset;
     this.numberChunks = [];

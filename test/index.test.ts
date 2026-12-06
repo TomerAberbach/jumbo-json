@@ -690,8 +690,156 @@ describe('sizeHint', () => {
   });
 });
 
+describe('partial', () => {
+  for (const [text, complete, value] of [
+    ['', false, undefined],
+    [' ', false, undefined],
+    ['1', false, undefined],
+    ['1 ', true, 1],
+    ['-', false, undefined],
+    ['"a', false, undefined],
+    ['"a"', true, 'a'],
+    ['t', false, true],
+    ['tru', false, true],
+    ['true', true, true],
+    ['true ', true, true],
+    [' [] ', true, []],
+    ['[]', true, []],
+    ['[', false, []],
+    ['[1', false, []],
+    ['[1,2,3', false, [1, 2]],
+    ['[1,2,3,', false, [1, 2, 3]],
+    ['[1,2,3 ', false, [1, 2, 3]],
+    ['[1,2,3]', true, [1, 2, 3]],
+    ['[1.', false, []],
+    ['[1e', false, []],
+    ['[1e+', false, []],
+    ['[0', false, []],
+    ['["a', false, []],
+    ['["a\\', false, []],
+    ['["a\\u00', false, []],
+    ['["a"', false, ['a']],
+    ['[t', false, [true]],
+    ['[tru', false, [true]],
+    ['[true', false, [true]],
+    ['[f', false, [false]],
+    ['[fals', false, [false]],
+    ['[n', false, [null]],
+    ['[1,nul', false, [1, null]],
+    ['[[1,[2,', false, [[1, [2]]]],
+    ['{', false, {}],
+    ['{"a', false, {}],
+    ['{"a"', false, {}],
+    ['{"a":', false, {}],
+    ['{"a":1', false, {}],
+    ['{"a":1,', false, { a: 1 }],
+    ['{"a":1,"b', false, { a: 1 }],
+    ['{"a":f', false, { a: false }],
+    ['{"a":[', false, { a: [] }],
+    ['{"a":{"b":[{"c":"d', false, { a: { b: [{}] } }],
+    ['{"a":1,"a":2', false, { a: 1 }],
+  ] as const) {
+    test(`${text} parses to ${complete ? 'complete' : 'incomplete'} ${JSON.stringify(value)}`, async () => {
+      const results = [
+        JumboJSON.parsePartial(text),
+        JumboJSON.parsePartial(encoder.encode(text)),
+        JumboJSON.parsePartial(strToIterable(text, 1)),
+        await JumboJSON.parsePartialAsync(new Blob([text])),
+        await JumboJSON.parsePartialAsync(strToStream(text, 1)),
+      ];
+
+      assert.deepStrictEqual(results, Array(5).fill({ complete, value }));
+    });
+  }
+
+  for (const [text, offset] of [
+    ['[1,]', 3],
+    ['[trx', 1],
+    ['[t]', 1],
+    ['[1,n,', 3],
+    ['[01', 1],
+    ['[1.e', 1],
+    ['[--', 1],
+    ['["\\q', 3],
+    ['["\\uG', 4],
+    ['{1', 1],
+    ['{"a":1,}', 7],
+    ['[]]', 2],
+    ['1 2', 2],
+  ] as const) {
+    for (const chunkSize of [1, 16]) {
+      test(`${text} in ${chunkSize}-byte chunks throws with its offset`, () => {
+        const chunks = strToIterable(text, chunkSize);
+
+        assert.throws(() => JumboJSON.parsePartial(chunks), {
+          name: 'SyntaxError',
+          offset,
+        });
+      });
+    }
+  }
+
+  test('multi-byte character cut off at the end of the input is dropped', () => {
+    const bytes = encoder.encode('["a","😀').subarray(0, -2);
+
+    const { value } = JumboJSON.parsePartial(bytes);
+
+    assert.deepStrictEqual(value, ['a']);
+  });
+
+  test('byte order mark cut off at the end of the input has no value', () => {
+    const { value } = JumboJSON.parsePartial(Uint8Array.of(0xef, 0xbb));
+
+    assert.equal(value, undefined);
+  });
+
+  test('string input that starts with a byte order mark throws', () => {
+    assert.throws(() => JumboJSON.parsePartial('\uFEFF[1'), SyntaxError);
+  });
+
+  test('lone surrogate in a string input is preserved', () => {
+    const { value } = JumboJSON.parsePartial('["\\\\\uD83D","a');
+
+    assert.deepStrictEqual(value, ['\\\uD83D']);
+  });
+
+  test('lone surrogate after a backslash in a string input throws', () => {
+    assert.throws(() => JumboJSON.parsePartial('["\\\uD83D"'), SyntaxError);
+  });
+});
+
 describe('properties', () => {
   const chunkSize = fc.integer({ min: 1, max: 32 });
+
+  test('terminated document partially parses to the same value as JSON.parse', () => {
+    fc.assert(
+      fc.property(jsonText, (text) => {
+        const result = JumboJSON.parsePartial(`${text} `);
+
+        assert.deepStrictEqual(result, {
+          complete: true,
+          value: JSON.parse(text),
+        });
+      }),
+      { numRuns: 1000 },
+    );
+  });
+
+  test('every prefix of a document partially parses the same at any chunk size', () => {
+    fc.assert(
+      fc.property(jsonText, fc.nat(), chunkSize, (text, length, chunkSize) => {
+        const prefix = text.slice(0, length % (text.length + 1));
+
+        const result = JumboJSON.parsePartial(strToIterable(prefix, chunkSize));
+
+        assert.deepStrictEqual(
+          result,
+          JumboJSON.parsePartial(encoder.encode(prefix)),
+        );
+      }),
+      { numRuns: 1000 },
+    );
+  });
 
   test('valid document streams to the same value as JSON.parse', () => {
     fc.assert(

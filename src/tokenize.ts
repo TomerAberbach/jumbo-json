@@ -349,6 +349,49 @@ export function tokenize(
 }
 
 /**
+ * Commits the leaf that the input ends in, if its value is already certain.
+ * @param ctx Current parser state
+ * @param buf Buffer of the bytes that {@link tokenize} left unconsumed
+ * @param end Length of the buffer or subset of buffer to be read
+ */
+export const finishPartial = (
+  ctx: ParserContext,
+  buf: Uint8Array,
+  end: number,
+): void => {
+  switch (ctx.state) {
+    case ParserState.Number: {
+      const str = ctx.getNumberSoFar();
+      // A digit completes every incomplete number
+      if (!NUMBER_RE.test(str) && !NUMBER_RE.test(`${str}0`)) {
+        throw ParseError.expected(ctx.numberOffset, 'valid number', str);
+      }
+      break;
+    }
+
+    case ParserState.ExpectValue:
+    case ParserState.ExpectValueOrClose: {
+      if (end === 0) break;
+
+      // In these states, only a literal is left unconsumed
+      const str = decodeUtf8Slice(buf, 0, end);
+      const [text, value] = LITERALS.find(([text]) => text[0] === str[0])!;
+      if (!text.startsWith(str)) {
+        throw ParseError.expected(ctx.chunkBaseOffset, text, str);
+      }
+      ctx.commit(value);
+      break;
+    }
+  }
+};
+
+const LITERALS = [
+  ['true', true],
+  ['false', false],
+  ['null', null],
+] as const;
+
+/**
  * Returns the new index or null if more bytes are needed.
  */
 const parseTrue = (
