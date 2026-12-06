@@ -46,6 +46,10 @@ const forEachChunk = async (
       if (done) break;
       callback(value);
     }
+  } catch (error) {
+    // A failure to cancel must not delay or replace `error`
+    reader.cancel(error).catch(() => {});
+    throw error;
   } finally {
     reader.releaseLock();
   }

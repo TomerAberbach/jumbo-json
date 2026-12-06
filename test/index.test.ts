@@ -633,6 +633,47 @@ describe('byte order mark', () => {
   }
 });
 
+describe('invalid stream', () => {
+  for (const [name, parse] of [
+    ['parseAsync', JumboJSON.parseAsync],
+    ['parsePartialAsync', JumboJSON.parsePartialAsync],
+  ] as const) {
+    test(`${name} cancels the stream with the error`, async (t) => {
+      const cancel = t.mock.fn();
+      const stream = new ReadableStream<Uint8Array>({
+        start: (controller) => controller.enqueue(encoder.encode('?')),
+        cancel,
+      });
+
+      const error = await parse(stream).catch((error: unknown) => error);
+
+      assert.ok(error instanceof SyntaxError);
+      assert.deepEqual(
+        cancel.mock.calls.map((call) => call.arguments),
+        [[error]],
+      );
+    });
+
+    test(`${name} rejects with the parse error when cancelling fails`, async () => {
+      const stream = new ReadableStream<Uint8Array>({
+        start: (controller) => controller.enqueue(encoder.encode('?')),
+        cancel: () => Promise.reject(new Error('cancel failed')),
+      });
+
+      await assert.rejects(parse(stream), SyntaxError);
+    });
+
+    test(`${name} rejects without waiting for the stream to cancel`, async () => {
+      const stream = new ReadableStream<Uint8Array>({
+        start: (controller) => controller.enqueue(encoder.encode('?')),
+        cancel: () => new Promise(() => {}),
+      });
+
+      await assert.rejects(parse(stream), SyntaxError);
+    });
+  }
+});
+
 describe('reused buffer', () => {
   const text = '["abcdefghij\\nklmnop",123456789]';
   const expected = ['abcdefghij\nklmnop', 123456789];
