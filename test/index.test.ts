@@ -565,6 +565,12 @@ describe('arrays', () => {
   );
 });
 
+describe('errors', () => {
+  multiMethodTest('are syntax errors', '[1,]', async (parse) => {
+    await assert.rejects(parse(), SyntaxError);
+  });
+});
+
 describe('unexpected non-ASCII characters', () => {
   for (const [text, char] of [
     ['é', 'é'],

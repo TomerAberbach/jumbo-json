@@ -1,4 +1,4 @@
-export class ParseError extends Error {
+export class ParseError extends SyntaxError {
   readonly offset: number;
 
   private constructor(offset: number, message: string) {
