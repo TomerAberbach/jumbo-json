@@ -1,3 +1,4 @@
+import { constants } from 'node:buffer';
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as fc from 'fast-check';
@@ -643,6 +644,15 @@ describe('sizeHint', () => {
     const value = JumboJSON.parse(strToIterable('[1,2,3]'), { sizeHint: 7 });
 
     assert.deepEqual(value, [1, 2, 3]);
+  });
+
+  test('above the maximum string length streams by default', () => {
+    const sizeHint = constants.MAX_STRING_LENGTH + 1;
+
+    // Only streaming errors have an offset
+    assert.throws(() => JumboJSON.parse(strToIterable('?'), { sizeHint }), {
+      offset: 0,
+    });
   });
 });
 

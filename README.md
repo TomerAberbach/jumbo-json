@@ -62,7 +62,7 @@ const data = await JumboJSON.parseAsync(response.body);
 
 ### Automatic fallback to `JSON.parse`
 
-When the input size is at or below `streamingThreshold` (default: 512 MB),
+When the input size is at or below `streamingThreshold` (default: just under 512 MiB),
 `jumbo-json` buffers the input and delegates to `JSON.parse` automatically —
 so you can use a single code path regardless of payload size.
 

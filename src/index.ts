@@ -4,12 +4,13 @@ import { tokenize } from './tokenize.ts';
 import { ParseError } from './error.ts';
 import { ParserContext } from './context.ts';
 
-const DEFAULT_NATIVE_THRESHOLD = 512 * 1024 * 1024;
+// V8's maximum string length
+const DEFAULT_NATIVE_THRESHOLD = 512 * 1024 * 1024 - 24;
 
 export interface ParseOptions {
   /** Byte length of the stream, when known ahead of time. Used to decide whether to fall back to native `JSON.parse`. */
   sizeHint?: number;
-  /** Inputs at or below this byte size are parsed with native `JSON.parse` instead of the streaming parser. Defaults to 512 MiB. */
+  /** Inputs at or below this byte size are parsed with native `JSON.parse` instead of the streaming parser. Defaults to V8's maximum string length, 24 bytes under 512 MiB. */
   streamingThreshold?: number;
 }
 
@@ -76,7 +77,7 @@ const finishParse = <T>(ctx: ParserContext, inputBuffer: InputBuffer): T => {
  *
  * For large inputs, a custom streaming parser is used to avoid materializing
  * the entire document in memory at once. Inputs at or below `streamingThreshold`
- * (default 512 MiB) are handed off to native `JSON.parse` for better performance.
+ * (default just under 512 MiB) are handed off to native `JSON.parse` for better performance.
  */
 function parse<T = unknown>(input: string): T;
 function parse<T = unknown>(
@@ -139,7 +140,7 @@ function parse<T = unknown>(
  *
  * For large inputs, a custom streaming parser is used to avoid materializing
  * the entire document in memory at once. Inputs at or below `streamingThreshold`
- * (default 512 MiB) are handed off to native `JSON.parse` for better performance.
+ * (default just under 512 MiB) are handed off to native `JSON.parse` for better performance.
  */
 async function parseAsync<T = unknown>(
   input: Blob,
