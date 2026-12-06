@@ -41,8 +41,7 @@ const multiMethodTest = (
   const inputs = typeof input === 'string' ? [input] : input;
   const makeName = (i: string) => {
     if (typeof input === 'string') return testName;
-    const inputName = i.length > 5 ? `${i.slice(0, 5)}...` : i;
-    return `${testName} (${inputName})`;
+    return `${testName} (${i})`;
   };
 
   for (const i of inputs) {
