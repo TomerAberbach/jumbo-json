@@ -188,6 +188,20 @@ describe('strings', () => {
     },
   );
 
+  multiMethodTest(
+    'lone surrogates',
+    [
+      '"\\uD83D"',
+      '["\\uD83D"]',
+      '"\\uD83D\\n"',
+      '"\\uD83D\\u0041"',
+      '"\\uDE00"',
+    ],
+    async (parse, input) => {
+      assert.deepEqual(await parse(), JSON.parse(input));
+    },
+  );
+
   test('unicode escape spanning chunk boundary', async () => {
     for (let chunkSize = 1; chunkSize <= 7; chunkSize++) {
       const value = await JumboJSON.parseAsync(

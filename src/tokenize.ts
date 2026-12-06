@@ -275,48 +275,11 @@ export function tokenize(
                   buf[i + 2]!,
                 );
               }
-              let codePoint = parseInt(hex, 16);
-              // Handle surrogate pairs
-              if (codePoint >= 0xd800 && codePoint <= 0xdbff) {
-                // High surrogate — look for low surrogate following it
-                if (i + 12 > end) {
-                  if (i > chunkStart) {
-                    ctx.addStringChunk(buf.slice(chunkStart, i));
-                  }
-                  return i;
-                }
-                if (
-                  buf[i + 6] === Byte.Backslash &&
-                  buf[i + 7] === Byte.LowerU
-                ) {
-                  const lowHex = asciiSlice(buf, i + 8, i + 12);
-                  if (!/^[0-9a-fA-F]{4}$/.test(lowHex)) {
-                    throw ParseError.expected(
-                      ctx.chunkBaseOffset + i + 8,
-                      'hex digit',
-                      buf[i + 8]!,
-                    );
-                  }
-                  const lowSurrogate = parseInt(lowHex, 16);
-                  if (lowSurrogate >= 0xdc00 && lowSurrogate <= 0xdfff) {
-                    codePoint =
-                      0x10000 +
-                      ((codePoint - 0xd800) << 10) +
-                      (lowSurrogate - 0xdc00);
-                    if (i > chunkStart) {
-                      ctx.addStringChunk(buf.slice(chunkStart, i));
-                    }
-                    ctx.addStringChunk(String.fromCodePoint(codePoint));
-                    i += 11;
-                    chunkStart = i + 1;
-                    continue;
-                  }
-                }
-              }
               if (i > chunkStart) {
                 ctx.addStringChunk(buf.slice(chunkStart, i));
               }
-              ctx.addStringChunk(String.fromCodePoint(codePoint));
+              // Concatenating the two halves of a surrogate pair forms the pair
+              ctx.addStringChunk(String.fromCharCode(parseInt(hex, 16)));
               i += 5;
               chunkStart = i + 1;
             } else {
