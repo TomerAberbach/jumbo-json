@@ -1,8 +1,8 @@
 export type Outcome = { value: unknown } | 'threw';
 
-export const outcomeOf = (parse: () => unknown): Outcome => {
+export const outcomeOf = async (parse: () => unknown): Promise<Outcome> => {
   try {
-    return { value: parse() };
+    return { value: await parse() };
   } catch {
     return 'threw';
   }

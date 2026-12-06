@@ -7,14 +7,20 @@ import { outcomeOf } from './outcome.ts';
 
 const encoder = new TextEncoder();
 
-const parseInChunks = (text: string, chunkSize: number): unknown => {
+const parseInChunks = (text: string, chunkSize: number): Promise<unknown> => {
   const bytes = encoder.encode(text);
-  return JumboJSON.parse(
-    (function* () {
-      for (let i = 0; i < bytes.length; i += chunkSize) {
-        yield bytes.subarray(i, i + chunkSize);
-      }
-    })(),
+  let offset = 0;
+  return JumboJSON.parseAsync(
+    new ReadableStream<Uint8Array>({
+      pull: (controller) => {
+        if (offset >= bytes.length) {
+          controller.close();
+          return;
+        }
+        controller.enqueue(bytes.subarray(offset, offset + chunkSize));
+        offset += chunkSize;
+      },
+    }),
   );
 };
 
@@ -26,16 +32,16 @@ describe('runs', () => {
     ['array', fc.array(fc.jsonValue(), { size: 'large' })],
     ['object', fc.dictionary(fc.string(), fc.jsonValue(), { size: 'large' })],
   ] as const) {
-    test(`large ${name} parses the same as JSON.parse at any chunk size`, () => {
-      fc.assert(
-        fc.property(
+    test(`large ${name} parses the same as JSON.parse at any chunk size`, async () => {
+      await fc.assert(
+        fc.asyncProperty(
           container,
           fc.constantFrom(undefined, 2),
           fc.integer({ min: 1, max: 4096 }),
-          (value, indent, chunkSize) => {
+          async (value, indent, chunkSize) => {
             const text = JSON.stringify(value, undefined, indent);
 
-            const result = parseInChunks(text, chunkSize);
+            const result = await parseInChunks(text, chunkSize);
 
             assert.deepStrictEqual(result, JSON.parse(text));
           },
@@ -48,16 +54,16 @@ describe('runs', () => {
     ['element', (text: string) => `[${text},${padding},${text}]`],
     ['member', (text: string) => `{"a":${text},"b":${padding},"c":${text}}`],
   ] as const) {
-    test(`corrupted ${name} has the same outcome as JSON.parse`, () => {
-      fc.assert(
-        fc.property(corruptedJsonText, (corrupted) => {
+    test(`corrupted ${name} has the same outcome as JSON.parse`, async () => {
+      await fc.assert(
+        fc.asyncProperty(corruptedJsonText, async (corrupted) => {
           const text = wrap(corrupted);
 
-          const outcome = outcomeOf(() => parseInChunks(text, Infinity));
+          const outcome = await outcomeOf(() => parseInChunks(text, Infinity));
 
           assert.deepStrictEqual(
             outcome,
-            outcomeOf(() => JSON.parse(text)),
+            await outcomeOf(() => JSON.parse(text)),
           );
         }),
         { numRuns: 1000 },
@@ -77,19 +83,19 @@ describe('runs', () => {
     assert.deepStrictEqual(result, JSON.parse(text));
   });
 
-  test('deeply nested containers with siblings at every level parse', () => {
+  test('deeply nested containers with siblings at every level parse', async () => {
     const depth = 1000;
     const text = `[${padding},`.repeat(depth) + '1' + ']'.repeat(depth);
 
-    const result = parseInChunks(text, 64 * 1024);
+    const result = await parseInChunks(text, 64 * 1024);
 
     assert.equal(JSON.stringify(result), text);
   });
 
-  test('__proto__ key is an own property', () => {
+  test('__proto__ key is an own property', async () => {
     const text = `{"a":${padding},"__proto__":{"polluted":true},"b":1}`;
 
-    const result = parseInChunks(text, text.length);
+    const result = await parseInChunks(text, text.length);
 
     assert.equal(Object.getPrototypeOf(result), Object.prototype);
     assert.deepStrictEqual(
@@ -98,10 +104,10 @@ describe('runs', () => {
     );
   });
 
-  test('last duplicate key wins across chunks', () => {
+  test('last duplicate key wins across chunks', async () => {
     const text = `{"a":1,"b":${padding},"a":2,"c":${padding},"a":3}`;
 
-    const result = parseInChunks(text, 1130);
+    const result = await parseInChunks(text, 1130);
 
     assert.deepStrictEqual(result, JSON.parse(text));
   });
@@ -111,8 +117,8 @@ describe('runs', () => {
     ['object key', `{"a":${padding},nope:1}`, 1108],
     ['closing bracket', `[${padding},1}`, 1105],
   ] as const) {
-    test(`invalid ${name} throws with its byte offset`, () => {
-      assert.throws(() => parseInChunks(text, text.length), { offset });
+    test(`invalid ${name} throws with its byte offset`, async () => {
+      await assert.rejects(parseInChunks(text, text.length), { offset });
     });
   }
 });
