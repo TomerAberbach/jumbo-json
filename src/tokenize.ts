@@ -3,6 +3,7 @@ import { ParserContext } from './context.ts';
 import { decodeUtf8Slice } from './decode.ts';
 import { ParseError } from './error.ts';
 import { ParserState } from './types.ts';
+import { skipWhitespace } from './whitespace.ts';
 
 const readUInt32LE = (buf: Uint8Array, index: number): number =>
   (buf[index]! |
@@ -55,7 +56,7 @@ export function tokenize(
       }
 
       case ParserState.Done: {
-        consumed = ws(buf, consumed, end);
+        consumed = skipWhitespace(buf, consumed, end);
         if (consumed >= end) {
           return consumed;
         }
@@ -65,7 +66,7 @@ export function tokenize(
 
       case ParserState.ExpectValueOrClose:
       case ParserState.ExpectValue: {
-        consumed = ws(buf, consumed, end);
+        consumed = skipWhitespace(buf, consumed, end);
         if (consumed >= end) {
           return consumed;
         }
@@ -127,7 +128,7 @@ export function tokenize(
       }
 
       case ParserState.ExpectKeyOrClose: {
-        consumed = ws(buf, consumed, end);
+        consumed = skipWhitespace(buf, consumed, end);
         if (consumed >= end) {
           return consumed;
         }
@@ -155,7 +156,7 @@ export function tokenize(
       }
 
       case ParserState.ExpectKey: {
-        consumed = ws(buf, consumed, end);
+        consumed = skipWhitespace(buf, consumed, end);
         if (consumed >= end) {
           return consumed;
         }
@@ -180,7 +181,7 @@ export function tokenize(
       }
 
       case ParserState.ExpectColon: {
-        consumed = ws(buf, consumed, end);
+        consumed = skipWhitespace(buf, consumed, end);
         if (consumed >= end) {
           return consumed;
         }
@@ -198,7 +199,7 @@ export function tokenize(
       }
 
       case ParserState.ExpectCommaOrClose: {
-        consumed = ws(buf, consumed, end);
+        consumed = skipWhitespace(buf, consumed, end);
         if (consumed >= end) {
           return consumed;
         }
@@ -529,19 +530,3 @@ const characterAt = (buf: Uint8Array, start: number, end: number): string => {
 
 const isContinuationByte = (byte: number): boolean =>
   byte >= 0x80 && byte < 0xc0;
-
-const ws = (buf: Uint8Array, index: number, end: number): number => {
-  while (index < end) {
-    const char = buf[index];
-    if (
-      char !== Byte.Space &&
-      char !== Byte.Tab &&
-      char !== Byte.Newline &&
-      char !== Byte.CarriageReturn
-    ) {
-      return index;
-    }
-    index += 1;
-  }
-  return index;
-};

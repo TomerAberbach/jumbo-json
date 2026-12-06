@@ -83,6 +83,26 @@ describe('runs', () => {
     assert.deepStrictEqual(result, JSON.parse(text));
   });
 
+  for (const [name, text] of [
+    ['numbers', '1,2'],
+    ['strings', '"a","b"'],
+    ['strings that contain elements', '"1,[],{},\\",\\"","b"'],
+    ['arrays', '[1,[2,3]],[4]'],
+    ['objects', '{"id":1},{"id":2}'],
+    ['objects nested in their own shape', '{"id":1,"c":[{"id":2},{"id":3}]}'],
+    ['different types', '1,"a",[2],{"b":3},null'],
+  ] as const) {
+    for (const chunkSize of [1500, 4096, 64 * 1024]) {
+      test(`array of ${name} in ${chunkSize}-byte chunks parses`, async () => {
+        const elements = Array<string>(2000).fill(text).join(', ');
+
+        const result = await parseInChunks(`[${elements}]`, chunkSize);
+
+        assert.deepStrictEqual(result, JSON.parse(`[${elements}]`));
+      });
+    }
+  }
+
   test('deeply nested containers with siblings at every level parse', async () => {
     const depth = 1000;
     const text = `[${padding},`.repeat(depth) + '1' + ']'.repeat(depth);
