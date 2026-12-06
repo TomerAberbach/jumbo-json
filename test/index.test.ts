@@ -473,6 +473,14 @@ describe('arrays', () => {
   );
 });
 
+describe('sizeHint', () => {
+  test('generator at or below the streaming threshold parses', () => {
+    const value = JumboJSON.parse(strToIterable('[1,2,3]'), { sizeHint: 7 });
+
+    assert.deepEqual(value, [1, 2, 3]);
+  });
+});
+
 describe('round-trip', () => {
   test('arbitrary JSON round-trips through the streaming parser', () => {
     fc.assert(

@@ -19,7 +19,7 @@ function concatUint8Arrays(chunks: Iterable<Uint8Array>): Uint8Array {
     chunkArray.reduce((n, c) => n + c.length, 0),
   );
   let offset = 0;
-  for (const chunk of chunks) {
+  for (const chunk of chunkArray) {
     concatenated.set(chunk, offset);
     offset += chunk.length;
   }
