@@ -267,7 +267,7 @@ export function tokenize(
             // Need at least one more byte to know the escape type
             if (i + 1 >= end) {
               if (i > chunkStart) {
-                ctx.addStringChunk(buf.slice(chunkStart, i));
+                ctx.addStringChunk(decodeUtf8Slice(buf, chunkStart, i));
               }
               return i;
             }
@@ -275,7 +275,7 @@ export function tokenize(
             const simple = SimpleEscapeSequence[nextChar];
             if (simple !== undefined) {
               if (i > chunkStart) {
-                ctx.addStringChunk(buf.slice(chunkStart, i));
+                ctx.addStringChunk(decodeUtf8Slice(buf, chunkStart, i));
               }
               ctx.addStringChunk(simple);
               i += 1;
@@ -293,13 +293,13 @@ export function tokenize(
               // \uXXXX — need 6 bytes total (\, u, 4 hex digits)
               if (i + 6 > end) {
                 if (i > chunkStart) {
-                  ctx.addStringChunk(buf.slice(chunkStart, i));
+                  ctx.addStringChunk(decodeUtf8Slice(buf, chunkStart, i));
                 }
                 return i;
               }
               const hex = asciiSlice(buf, i + 2, i + 6);
               if (i > chunkStart) {
-                ctx.addStringChunk(buf.slice(chunkStart, i));
+                ctx.addStringChunk(decodeUtf8Slice(buf, chunkStart, i));
               }
               // Concatenating the two halves of a surrogate pair forms the pair
               ctx.addStringChunk(String.fromCharCode(parseInt(hex, 16)));
@@ -332,7 +332,7 @@ export function tokenize(
           }
           const charEnd = completeUtf8End(buf, chunkStart, i);
           if (charEnd > chunkStart) {
-            ctx.addStringChunk(buf.slice(chunkStart, charEnd));
+            ctx.addStringChunk(decodeUtf8Slice(buf, chunkStart, charEnd));
           }
           return charEnd;
         }

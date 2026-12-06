@@ -48,6 +48,15 @@ const errorOffsetOf = (parse: () => unknown): number | undefined => {
   }
 };
 
+/** Overwrites and yields the same buffer for every chunk. */
+function* strToReusedBuffer(text: string): Iterable<Buffer> {
+  const buffer = Buffer.alloc(4);
+  for (const chunk of strToIterable(text, buffer.length)) {
+    buffer.set(chunk);
+    yield buffer.subarray(0, chunk.length);
+  }
+}
+
 const multiMethodTest = (
   testName: string,
   input: string | string[],
@@ -587,6 +596,17 @@ describe('byte order mark', () => {
       });
     });
   }
+});
+
+describe('reused buffer', () => {
+  const text = '["abcdefghij\\nklmnop",123456789]';
+  const expected = ['abcdefghij\nklmnop', 123456789];
+
+  test('streams without corrupting values that span chunks', () => {
+    const value = JumboJSON.parse(strToReusedBuffer(text));
+
+    assert.deepEqual(value, expected);
+  });
 });
 
 describe('sizeHint', () => {

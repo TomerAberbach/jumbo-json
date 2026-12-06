@@ -9,7 +9,7 @@ export class ParserContext {
   numberOffset: number;
   frames: Frame[];
   state: ParserState[keyof ParserState];
-  private stringChunks: (Uint8Array | string)[];
+  private stringChunks: string[];
   private numberChunks: string[];
   private parsingObjectKey: boolean;
 
@@ -78,7 +78,7 @@ export class ParserContext {
     this.state = ParserState.String;
   }
 
-  addStringChunk(chunk: string | Uint8Array) {
+  addStringChunk(chunk: string) {
     this.stringChunks.push(chunk);
   }
 
@@ -89,7 +89,7 @@ export class ParserContext {
     } else {
       result = '';
       for (const c of this.stringChunks) {
-        result += typeof c === 'string' ? c : decodeUtf8Slice(c, 0, c.length);
+        result += c;
       }
       result += decodeUtf8Slice(buf, start, end);
     }
