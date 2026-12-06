@@ -17,7 +17,7 @@ export class ParserContext {
     this.chunkBaseOffset = 0;
     this.numberOffset = 0;
     this.frames = [{ kind: FrameKind.Root, value: undefined }];
-    this.state = ParserState.ExpectValue;
+    this.state = ParserState.ExpectByteOrderMarkOrValue;
     this.stringChunks = [];
     this.numberChunks = [];
     this.parsingObjectKey = false;

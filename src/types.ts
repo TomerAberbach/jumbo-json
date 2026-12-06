@@ -30,5 +30,6 @@ export const ParserState = {
   String: 6,
   Done: 7,
   ExpectValueOrClose: 8,
+  ExpectByteOrderMarkOrValue: 9,
 } as const;
 export type ParserState = typeof ParserState;

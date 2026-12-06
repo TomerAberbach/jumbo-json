@@ -499,6 +499,36 @@ describe('arrays', () => {
   );
 });
 
+describe('byte order mark', () => {
+  for (const chunkSize of [1, 2, 3, 4]) {
+    test(`at the start of a document in ${chunkSize}-byte chunks is ignored`, () => {
+      const value = JumboJSON.parse(strToIterable('\uFEFF[1]', chunkSize));
+
+      assert.deepEqual(value, [1]);
+    });
+  }
+
+  test('counts toward the offset of a later error', () => {
+    assert.throws(() => JumboJSON.parse(strToIterable('\uFEFF?')), {
+      offset: 3,
+    });
+  });
+
+  for (const text of ['\uFEFF', '\uFEFF\uFEFF1', ' \uFEFF1', '1\uFEFF']) {
+    test(`document ${encodeURI(text)} throws`, () => {
+      assert.throws(() => JumboJSON.parse(strToIterable(text)));
+    });
+  }
+
+  for (const bytes of [[0xef], [0xef, 0xbb], [0xef, 0xbb, 0x31]]) {
+    test(`incomplete as bytes ${bytes} throws`, () => {
+      assert.throws(() => JumboJSON.parse([Uint8Array.from(bytes)].values()), {
+        offset: 0,
+      });
+    });
+  }
+});
+
 describe('sizeHint', () => {
   test('generator at or below the streaming threshold parses', () => {
     const value = JumboJSON.parse(strToIterable('[1,2,3]'), { sizeHint: 7 });

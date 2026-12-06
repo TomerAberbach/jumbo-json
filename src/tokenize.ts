@@ -41,6 +41,19 @@ export function tokenize(
   let consumed = 0;
   while (consumed < end) {
     switch (ctx.state) {
+      case ParserState.ExpectByteOrderMarkOrValue: {
+        const length = byteOrderMarkPrefixLength(buf, end);
+        const isTruncated = length === end && length < BYTE_ORDER_MARK.length;
+        if (isTruncated && !isLastChunk) {
+          return consumed;
+        }
+        if (length === BYTE_ORDER_MARK.length) {
+          consumed += length;
+        }
+        ctx.state = ParserState.ExpectValue;
+        continue;
+      }
+
       case ParserState.Done: {
         consumed = ws(buf, consumed, end);
         if (consumed >= end) {
@@ -408,6 +421,20 @@ const isNumberChar = (char: number): boolean =>
   char === Byte.UpperE ||
   char === Byte.Minus ||
   char === Byte.Plus;
+
+const BYTE_ORDER_MARK = [0xef, 0xbb, 0xbf];
+
+const byteOrderMarkPrefixLength = (buf: Uint8Array, end: number): number => {
+  let length = 0;
+  while (
+    length < end &&
+    length < BYTE_ORDER_MARK.length &&
+    buf[length] === BYTE_ORDER_MARK[length]
+  ) {
+    length++;
+  }
+  return length;
+};
 
 /**
  * Returns `end`, or the start of the UTF-8 sequence that `end` truncates.
