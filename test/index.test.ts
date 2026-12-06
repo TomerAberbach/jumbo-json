@@ -512,6 +512,38 @@ describe('arrays', () => {
   );
 });
 
+describe('unexpected non-ASCII characters', () => {
+  for (const [text, char] of [
+    ['é', 'é'],
+    ['日', '日'],
+    ['😀', '😀'],
+    [' \uFEFF', '\uFEFF'],
+    ['{é', 'é'],
+    ['{"a":1,é', 'é'],
+    ['{"a"é', 'é'],
+    ['{"a":1é', 'é'],
+    ['[1é', 'é'],
+    ['"\\é"', 'é'],
+    ['"\\u12é"', 'é'],
+  ] as const) {
+    test(`error for ${text} contains the whole character`, () => {
+      const chunks = strToIterable(text, 16);
+
+      assert.throws(() => JumboJSON.parse(chunks), {
+        message: new RegExp(`found '${char}'$`),
+      });
+    });
+  }
+});
+
+test('error for a long run of invalid UTF-8 contains at most four bytes of it', () => {
+  const bytes = new Uint8Array(1000).fill(0x80);
+
+  assert.throws(() => JumboJSON.parse(bytes, { streamingThreshold: 0 }), {
+    message: /found '\uFFFD{1,4}'$/,
+  });
+});
+
 describe('byte order mark', () => {
   for (const chunkSize of [1, 2, 3, 4]) {
     test(`at the start of a document in ${chunkSize}-byte chunks is ignored`, () => {
