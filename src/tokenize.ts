@@ -269,6 +269,15 @@ export function tokenize(
               i += 1;
               chunkStart = i + 1;
             } else if (nextChar === Byte.LowerU) {
+              for (let j = i + 2; j < Math.min(i + 6, end); j++) {
+                if (!isHexDigit(buf[j]!)) {
+                  throw ParseError.expected(
+                    ctx.chunkBaseOffset + j,
+                    'hex digit',
+                    buf[j]!,
+                  );
+                }
+              }
               // \uXXXX — need 6 bytes total (\, u, 4 hex digits)
               if (i + 6 > end) {
                 if (i > chunkStart) {
@@ -277,13 +286,6 @@ export function tokenize(
                 return i;
               }
               const hex = asciiSlice(buf, i + 2, i + 6);
-              if (!/^[0-9a-fA-F]{4}$/.test(hex)) {
-                throw ParseError.expected(
-                  ctx.chunkBaseOffset + i + 2,
-                  'hex digit',
-                  buf[i + 2]!,
-                );
-              }
               if (i > chunkStart) {
                 ctx.addStringChunk(buf.slice(chunkStart, i));
               }
@@ -421,6 +423,11 @@ const isNumberChar = (char: number): boolean =>
   char === Byte.UpperE ||
   char === Byte.Minus ||
   char === Byte.Plus;
+
+const isHexDigit = (char: number): boolean =>
+  (char >= Byte.Zero && char <= Byte.Nine) ||
+  (char >= Byte.UpperA && char <= Byte.UpperF) ||
+  (char >= Byte.LowerA && char <= Byte.LowerF);
 
 const BYTE_ORDER_MARK = [0xef, 0xbb, 0xbf];
 

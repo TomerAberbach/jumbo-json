@@ -259,6 +259,19 @@ describe('strings', () => {
     },
   );
 
+  for (const [text, offset] of [
+    ['"\\uG234"', 3],
+    ['"\\u12G4"', 5],
+    ['"\\u123G"', 6],
+    ['"\\u12é"', 5],
+    ['"\\u1"', 4],
+    ['"\\uG"', 3],
+  ] as const) {
+    test(`invalid unicode escape in ${text} throws with its first invalid digit`, () => {
+      assert.throws(() => JumboJSON.parse(strToIterable(text)), { offset });
+    });
+  }
+
   multiMethodTest('invalid escape sequence throws', '"\\q"', async (parse) => {
     await assert.rejects(
       parse(),

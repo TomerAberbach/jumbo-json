@@ -26,6 +26,11 @@ export const Byte = {
   LowerE: 0x65, // e
   UpperE: 0x45, // E
 
+  // Hex digits
+  LowerA: 0x61, // a
+  UpperA: 0x41, // A
+  UpperF: 0x46, // F
+
   // Keyword leads
   LowerT: 0x74, // t in true
   LowerF: 0x66, // f in false
