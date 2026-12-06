@@ -4,6 +4,11 @@ import assert from 'node:assert/strict';
 import * as fc from 'fast-check';
 import { JumboJSON } from '../src/index.ts';
 import { corruptedJsonText, jsonText } from './arbitraries.ts';
+import {
+  parseInChunks,
+  parsePartialInChunks,
+  strToIterable,
+} from './chunks.ts';
 import { outcomeOf } from './outcome.ts';
 
 const encoder = new TextEncoder();
@@ -26,25 +31,13 @@ const strToStream = (
   });
 };
 
-function* strToIterable(
-  text: string,
-  chunkSize: number = 4,
-): Iterable<Uint8Array> {
-  const encoded = encoder.encode(text);
-  for (let i = 0; i < encoded.length; i += chunkSize) {
-    yield encoded.subarray(i, i + chunkSize);
-  }
-}
-
 /** Decodes as the native path does, ignoring a byte order mark. */
 const roundTripUtf8 = (text: string): string =>
   new TextDecoder().decode(encoder.encode(text));
 
-const errorOffsetOf = async (
-  parse: () => Promise<unknown>,
-): Promise<number | undefined> => {
+const errorOffsetOf = (parse: () => unknown): number | undefined => {
   try {
-    await parse();
+    parse();
     return undefined;
   } catch (error) {
     return (error as { offset: number }).offset;
@@ -112,6 +105,7 @@ const multiMethodTest = (
         i,
       );
       await testFn(() => JumboJSON.parseAsync(strToStream(i)), i);
+      await testFn(async () => parseInChunks(i), i);
     });
   }
 };
@@ -243,30 +237,24 @@ describe('strings', () => {
     },
   );
 
-  test('unicode escape spanning chunk boundary', async () => {
+  test('unicode escape spanning chunk boundary', () => {
     for (let chunkSize = 1; chunkSize <= 7; chunkSize++) {
-      const value = await JumboJSON.parseAsync(
-        strToStream('"\\u0041"', chunkSize),
-      );
+      const value = parseInChunks('"\\u0041"', chunkSize);
       assert.equal(value, 'A', `failed at chunkSize=${chunkSize}`);
     }
   });
 
-  test('surrogate pair spanning chunk boundary', async () => {
+  test('surrogate pair spanning chunk boundary', () => {
     for (let chunkSize = 1; chunkSize <= 11; chunkSize++) {
-      const value = await JumboJSON.parseAsync(
-        strToStream('"\\uD83D\\uDE00"', chunkSize),
-      );
+      const value = parseInChunks('"\\uD83D\\uDE00"', chunkSize);
       assert.equal(value, '😀', `failed at chunkSize=${chunkSize}`);
     }
   });
 
   for (const char of ['é', '日', '😀']) {
     for (const chunkSize of [1, 2, 3, 4]) {
-      test(`${char} spanning ${chunkSize}-byte chunks is preserved`, async () => {
-        const value = await JumboJSON.parseAsync(
-          strToStream(`"a${char}b"`, chunkSize),
-        );
+      test(`${char} spanning ${chunkSize}-byte chunks is preserved`, () => {
+        const value = parseInChunks(`"a${char}b"`, chunkSize);
 
         assert.equal(value, `a${char}b`);
       });
@@ -311,8 +299,8 @@ describe('strings', () => {
     ['"\\u1"', 4],
     ['"\\uG"', 3],
   ] as const) {
-    test(`invalid unicode escape in ${text} throws with its first invalid digit`, async () => {
-      await assert.rejects(JumboJSON.parseAsync(strToStream(text)), { offset });
+    test(`invalid unicode escape in ${text} throws with its first invalid digit`, () => {
+      assert.throws(() => parseInChunks(text), { offset });
     });
   }
 
@@ -367,11 +355,9 @@ describe('numbers', () => {
     assert.ok(Object.is(value, -0), 'expected -0');
   });
 
-  test('number spanning chunk boundary', async () => {
+  test('number spanning chunk boundary', () => {
     for (let chunkSize = 1; chunkSize <= 6; chunkSize++) {
-      const value = await JumboJSON.parseAsync(
-        strToStream('123.45', chunkSize),
-      );
+      const value = parseInChunks('123.45', chunkSize);
       assert.equal(value, 123.45, `failed at chunkSize=${chunkSize}`);
     }
   });
@@ -381,13 +367,10 @@ describe('numbers', () => {
     ['12345.', 0],
   ] as const) {
     for (const chunkSize of [1, 3, 8]) {
-      test(`invalid number in ${text} in ${chunkSize}-byte chunks throws with its start`, async () => {
-        await assert.rejects(
-          JumboJSON.parseAsync(strToStream(text, chunkSize)),
-          {
-            offset,
-          },
-        );
+      test(`invalid number in ${text} in ${chunkSize}-byte chunks throws with its start`, () => {
+        assert.throws(() => parseInChunks(text, chunkSize), {
+          offset,
+        });
       });
     }
   }
@@ -631,24 +614,22 @@ test('error for a long run of invalid UTF-8 contains at most four bytes of it', 
 
 describe('byte order mark', () => {
   for (const chunkSize of [1, 2, 3, 4]) {
-    test(`at the start of a document in ${chunkSize}-byte chunks is ignored`, async () => {
-      const value = await JumboJSON.parseAsync(
-        strToStream('\uFEFF[1]', chunkSize),
-      );
+    test(`at the start of a document in ${chunkSize}-byte chunks is ignored`, () => {
+      const value = parseInChunks('\uFEFF[1]', chunkSize);
 
       assert.deepEqual(value, [1]);
     });
   }
 
-  test('counts toward the offset of a later error', async () => {
-    await assert.rejects(JumboJSON.parseAsync(strToStream('\uFEFF?')), {
+  test('counts toward the offset of a later error', () => {
+    assert.throws(() => parseInChunks('\uFEFF?'), {
       offset: 3,
     });
   });
 
   for (const text of ['\uFEFF', '\uFEFF\uFEFF1', ' \uFEFF1', '1\uFEFF']) {
-    test(`document ${encodeURI(text)} throws`, async () => {
-      await assert.rejects(JumboJSON.parseAsync(strToStream(text)));
+    test(`document ${encodeURI(text)} throws`, () => {
+      assert.throws(() => parseInChunks(text));
     });
   }
 
@@ -862,10 +843,8 @@ describe('partial', () => {
     ['1 2', 2],
   ] as const) {
     for (const chunkSize of [1, 16]) {
-      test(`${text} in ${chunkSize}-byte chunks throws with its offset`, async () => {
-        const stream = strToStream(text, chunkSize);
-
-        await assert.rejects(JumboJSON.parsePartialAsync(stream), {
+      test(`${text} in ${chunkSize}-byte chunks throws with its offset`, () => {
+        assert.throws(() => parsePartialInChunks(text, chunkSize), {
           name: 'SyntaxError',
           offset,
         });
@@ -919,33 +898,26 @@ describe('properties', () => {
     );
   });
 
-  test('every prefix of a document partially parses the same at any chunk size', async () => {
-    await fc.assert(
-      fc.asyncProperty(
-        jsonText,
-        fc.nat(),
-        chunkSize,
-        async (text, length, chunkSize) => {
-          const prefix = text.slice(0, length % (text.length + 1));
+  test('every prefix of a document partially parses the same at any chunk size', () => {
+    fc.assert(
+      fc.property(jsonText, fc.nat(), chunkSize, (text, length, chunkSize) => {
+        const prefix = text.slice(0, length % (text.length + 1));
 
-          const result = await JumboJSON.parsePartialAsync(
-            strToStream(prefix, chunkSize),
-          );
+        const result = parsePartialInChunks(prefix, chunkSize);
 
-          assert.deepStrictEqual(
-            result,
-            JumboJSON.parsePartial(encoder.encode(prefix)),
-          );
-        },
-      ),
+        assert.deepStrictEqual(
+          result,
+          JumboJSON.parsePartial(encoder.encode(prefix)),
+        );
+      }),
       { numRuns: 1000 },
     );
   });
 
-  test('valid document streams to the same value as JSON.parse', async () => {
-    await fc.assert(
-      fc.asyncProperty(jsonText, chunkSize, async (text, chunkSize) => {
-        const value = await JumboJSON.parseAsync(strToStream(text, chunkSize));
+  test('valid document streams to the same value as JSON.parse', () => {
+    fc.assert(
+      fc.property(jsonText, chunkSize, (text, chunkSize) => {
+        const value = parseInChunks(text, chunkSize);
 
         assert.deepStrictEqual(value, JSON.parse(text));
       }),
@@ -953,44 +925,30 @@ describe('properties', () => {
     );
   });
 
-  test('corrupted document streams to the same outcome as JSON.parse', async () => {
-    await fc.assert(
-      fc.asyncProperty(
-        corruptedJsonText,
-        chunkSize,
-        async (text, chunkSize) => {
-          const outcome = await outcomeOf(() =>
-            JumboJSON.parseAsync(strToStream(text, chunkSize)),
-          );
+  test('corrupted document streams to the same outcome as JSON.parse', () => {
+    fc.assert(
+      fc.property(corruptedJsonText, chunkSize, (text, chunkSize) => {
+        const outcome = outcomeOf(() => parseInChunks(text, chunkSize));
 
-          assert.deepStrictEqual(
-            outcome,
-            await outcomeOf(() => JSON.parse(roundTripUtf8(text))),
-          );
-        },
-      ),
+        assert.deepStrictEqual(
+          outcome,
+          outcomeOf(() => JSON.parse(roundTripUtf8(text))),
+        );
+      }),
       { numRuns: 1000 },
     );
   });
 
-  test('error offset is the same at any chunk size', async () => {
-    await fc.assert(
-      fc.asyncProperty(
-        corruptedJsonText,
-        chunkSize,
-        async (text, chunkSize) => {
-          const offset = await errorOffsetOf(() =>
-            JumboJSON.parseAsync(strToStream(text, chunkSize)),
-          );
+  test('error offset is the same at any chunk size', () => {
+    fc.assert(
+      fc.property(corruptedJsonText, chunkSize, (text, chunkSize) => {
+        const offset = errorOffsetOf(() => parseInChunks(text, chunkSize));
 
-          assert.equal(
-            offset,
-            await errorOffsetOf(() =>
-              JumboJSON.parseAsync(strToStream(text, Infinity)),
-            ),
-          );
-        },
-      ),
+        assert.equal(
+          offset,
+          errorOffsetOf(() => parseInChunks(text, Infinity)),
+        );
+      }),
       { numRuns: 1000 },
     );
   });
