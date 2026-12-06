@@ -643,6 +643,9 @@ describe('byte order mark', () => {
 });
 
 describe('invalid stream', () => {
+  // Long enough to be parsed before the stream ends
+  const invalidChunk = encoder.encode('?'.padEnd(64 * 1024));
+
   for (const [name, parse] of [
     ['parseAsync', JumboJSON.parseAsync],
     ['parsePartialAsync', JumboJSON.parsePartialAsync],
@@ -650,7 +653,7 @@ describe('invalid stream', () => {
     test(`${name} cancels the stream with the error`, async (t) => {
       const cancel = t.mock.fn();
       const stream = new ReadableStream<Uint8Array>({
-        start: (controller) => controller.enqueue(encoder.encode('?')),
+        start: (controller) => controller.enqueue(invalidChunk),
         cancel,
       });
 
@@ -665,7 +668,7 @@ describe('invalid stream', () => {
 
     test(`${name} rejects with the parse error when cancelling fails`, async () => {
       const stream = new ReadableStream<Uint8Array>({
-        start: (controller) => controller.enqueue(encoder.encode('?')),
+        start: (controller) => controller.enqueue(invalidChunk),
         cancel: () => Promise.reject(new Error('cancel failed')),
       });
 
@@ -674,7 +677,7 @@ describe('invalid stream', () => {
 
     test(`${name} rejects without waiting for the stream to cancel`, async () => {
       const stream = new ReadableStream<Uint8Array>({
-        start: (controller) => controller.enqueue(encoder.encode('?')),
+        start: (controller) => controller.enqueue(invalidChunk),
         cancel: () => new Promise(() => {}),
       });
 
@@ -683,33 +686,49 @@ describe('invalid stream', () => {
   }
 });
 
-describe('generator', () => {
+describe('joined chunks', () => {
   const text = JSON.stringify(
     Array.from({ length: 10_000 }, (_, id) => ({ id, name: `é ${id}` })),
   );
 
-  for (const chunkSize of [7, 1400, 40_000, 64 * 1024, Infinity]) {
-    test(`large document in ${chunkSize}-byte chunks parses`, () => {
-      const value = JumboJSON.parse(strToIterable(text, chunkSize));
+  for (const [source, parse, parsePartial] of [
+    [
+      'generator',
+      async (text: string, chunkSize: number) =>
+        JumboJSON.parse(strToIterable(text, chunkSize)),
+      async (text: string, chunkSize: number) =>
+        JumboJSON.parsePartial(strToIterable(text, chunkSize)),
+    ],
+    [
+      'stream',
+      (text: string, chunkSize: number) =>
+        JumboJSON.parseAsync(strToStream(text, chunkSize)),
+      (text: string, chunkSize: number) =>
+        JumboJSON.parsePartialAsync(strToStream(text, chunkSize)),
+    ],
+  ] as const) {
+    for (const chunkSize of [7, 1400, 40_000, 64 * 1024, Infinity]) {
+      test(`large document from a ${source} in ${chunkSize}-byte chunks parses`, async () => {
+        const value = await parse(text, chunkSize);
 
-      assert.deepStrictEqual(value, JSON.parse(text));
-    });
-
-    test(`cut off document in ${chunkSize}-byte chunks partially parses`, () => {
-      const { value } = JumboJSON.parsePartial(
-        strToIterable(text.slice(0, -1), chunkSize),
-      );
-
-      assert.deepStrictEqual(value, JSON.parse(text));
-    });
-
-    test(`error in ${chunkSize}-byte chunks has its offset`, () => {
-      const chunks = strToIterable(`${text}?`, chunkSize);
-
-      assert.throws(() => JumboJSON.parse(chunks), {
-        offset: Buffer.byteLength(text),
+        assert.deepStrictEqual(value, JSON.parse(text));
       });
-    });
+
+      test(`cut off document from a ${source} in ${chunkSize}-byte chunks partially parses`, async () => {
+        const result = await parsePartial(text.slice(0, -1), chunkSize);
+
+        assert.deepStrictEqual(result, {
+          complete: false,
+          value: JSON.parse(text),
+        });
+      });
+
+      test(`error from a ${source} in ${chunkSize}-byte chunks has its offset`, async () => {
+        await assert.rejects(parse(`${text}?`, chunkSize), {
+          offset: Buffer.byteLength(text),
+        });
+      });
+    }
   }
 });
 

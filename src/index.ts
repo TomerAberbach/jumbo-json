@@ -10,7 +10,7 @@ const DEFAULT_NATIVE_THRESHOLD = 512 * 1024 * 1024 - 24;
 export interface ParseOptions {
   /** Byte length of the stream, when known ahead of time. Used to decide whether to fall back to native `JSON.parse`. */
   sizeHint?: number;
-  /** Inputs at or below this byte size are parsed with native `JSON.parse` instead of the streaming parser. A short `Iterable` may be too, whatever its threshold. Defaults to V8's maximum string length, 24 bytes under 512 MiB. */
+  /** Inputs at or below this byte size are parsed with native `JSON.parse` instead of the streaming parser. A short `Iterable` or stream may be too, whatever its threshold. Defaults to V8's maximum string length, 24 bytes under 512 MiB. */
   streamingThreshold?: number;
 }
 
@@ -132,6 +132,11 @@ function parse<T = unknown>(
 /**
  * Parses a JSON document from an asynchronous source.
  *
+ * Reads up to 64 KiB of a stream before parsing it, so the promise may reject
+ * later than the chunk that contains an error. If the stream stalls first, the
+ * promise stays pending. If the stream errors first, the promise rejects with
+ * the stream's error.
+ *
  * For large inputs, a custom streaming parser is used to avoid materializing
  * the entire document in memory at once. Inputs at or below `streamingThreshold`
  * (default just under 512 MiB) are handed off to native `JSON.parse` for better performance.
@@ -168,7 +173,7 @@ async function parseAsync<T = unknown>(
     return parseNatively(inputBuffer);
   }
 
-  const parser = new ChunkParser({ minJoinedLength: 0 });
+  const parser = new ChunkParser();
   await forEachChunk(input, (chunk) => parser.push(chunk));
   return parser.finish();
 }
@@ -200,12 +205,12 @@ const parsePartial = <T = unknown>(
  * Parses the start of a JSON document from an asynchronous source.
  *
  * Resolves when the source ends, to the same result as `parsePartial`. Rejects if
- * the source errors.
+ * the source errors. Delays an error in the document as `parseAsync` does.
  */
 const parsePartialAsync = async <T = unknown>(
   input: Blob | ReadableStream<Uint8Array>,
 ): Promise<PartialResult<T>> => {
-  const parser = new ChunkParser({ minJoinedLength: 0 });
+  const parser = new ChunkParser();
   const stream = input instanceof Blob ? input.stream() : input;
   await forEachChunk(stream, (chunk) => parser.push(chunk));
   return parser.finishPartial();
