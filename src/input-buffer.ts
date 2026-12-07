@@ -14,8 +14,9 @@ export class InputBuffer {
     return this._len;
   }
 
+  /** A view that is valid until the next `push` or `shift`. */
   get bytes(): Uint8Array {
-    return this._buf;
+    return this._buf.subarray(0, this._len);
   }
 
   push(chunk: Uint8Array): void {

@@ -1,13 +1,12 @@
-import { ParserContext } from './context.ts';
 import { isContinuationByte } from './decode.ts';
 import { InputBuffer } from './input-buffer.ts';
-import { finish, finishPartial, tokenize } from './tokenize.ts';
-import { ParserState } from './types.ts';
+import { Tokenizer } from './tokenizer.ts';
+import type { PartialResult } from './types.ts';
 
 // Runs of elements and members must be within a buffer to be parsed natively.
 const DEFAULT_MIN_JOINED_LENGTH = 64 * 1024;
 
-// Must exceed the length of any incomplete token that `tokenize` leaves.
+// Must exceed the length of any incomplete token that `Tokenizer` leaves.
 const COMPLETION_LENGTH = 16;
 
 export interface ChunkParserOptions {
@@ -20,12 +19,6 @@ export interface ChunkParserOptions {
   allowByteOrderMark?: boolean;
 }
 
-export type PartialResult<T> =
-  /** Only whitespace could follow the input. */
-  | { complete: true; value: T }
-  /** `value` is `undefined` when the document has no value yet. */
-  | { complete: false; value: unknown };
-
 /**
  * Parses a JSON document from its chunks.
  *
@@ -33,7 +26,7 @@ export type PartialResult<T> =
  * the end of the document, follow it.
  */
 export class ChunkParser {
-  private readonly ctx = new ParserContext();
+  private readonly tokenizer: Tokenizer;
   private readonly inputBuffer: InputBuffer;
   private readonly minJoinedLength: number;
   private currentMinJoinedLength: number;
@@ -47,9 +40,7 @@ export class ChunkParser {
     this.minJoinedLength = minJoinedLength;
     this.currentMinJoinedLength = minFirstJoinedLength;
     this.inputBuffer = new InputBuffer(capacity);
-    if (!allowByteOrderMark) {
-      this.ctx.state = ParserState.ExpectValue;
-    }
+    this.tokenizer = new Tokenizer({ allowByteOrderMark });
   }
 
   /** Copies what it keeps of `chunk`, so the caller can overwrite it. */
@@ -69,10 +60,10 @@ export class ChunkParser {
   }
 
   finish<T>(): T {
-    if (this.ctx.state === ParserState.ExpectByteOrderMarkOrValue) {
+    if (this.tokenizer.offset === 0) {
       // The whole document is in the buffer
       try {
-        return parseNatively(this.inputBuffer);
+        return JSON.parse(new TextDecoder().decode(this.inputBuffer.bytes));
       } catch {
         // An error from `JSON.parse` lacks the byte offset, and the document may
         // exceed the engine's string size limit.
@@ -80,25 +71,12 @@ export class ChunkParser {
     }
 
     this.feedBufferedBytes();
-    const { ctx } = this;
-    finish(ctx, this.inputBuffer.length);
-
-    if (ctx.frames.length !== 1) {
-      throw new Error(
-        `Expected to have a single root frame, found ${ctx.frames.length}`,
-      );
-    }
-
-    return ctx.frames[0]!.value as T;
+    return this.tokenizer.finish(this.inputBuffer.bytes) as T;
   }
 
   finishPartial<T>(): PartialResult<T> {
     this.feedBufferedBytes();
-    // Completing a cut off literal also reaches the done state
-    const complete = this.ctx.state === ParserState.Done;
-    finishPartial(this.ctx, this.inputBuffer.bytes, this.inputBuffer.length);
-    this.ctx.endContainers();
-    return { complete, value: this.ctx.frames[0]!.value as T };
+    return this.tokenizer.finishPartial(this.inputBuffer.bytes);
   }
 
   // Tokenizes directly from `chunk`, so it isn't copied into `inputBuffer`. Only
@@ -106,8 +84,7 @@ export class ChunkParser {
   private feedLargeChunk(chunk: Uint8Array): void {
     const start = this.completeBufferedToken(chunk);
     const rest = chunk.subarray(start);
-    const consumed = tokenize(this.ctx, rest, rest.length);
-    this.ctx.chunkBaseOffset += consumed;
+    const consumed = this.tokenizer.tokenize(rest);
     this.inputBuffer.push(rest.subarray(consumed));
   }
 
@@ -143,14 +120,7 @@ export class ChunkParser {
   }
 
   private feedBufferedBytes(): void {
-    const { ctx, inputBuffer } = this;
-    const consumed = tokenize(ctx, inputBuffer.bytes, inputBuffer.length);
-    ctx.chunkBaseOffset += consumed;
-    inputBuffer.shift(consumed);
+    const { inputBuffer } = this;
+    inputBuffer.shift(this.tokenizer.tokenize(inputBuffer.bytes));
   }
 }
-
-const parseNatively = <T>(inputBuffer: InputBuffer): T =>
-  JSON.parse(
-    new TextDecoder().decode(inputBuffer.bytes.subarray(0, inputBuffer.length)),
-  );

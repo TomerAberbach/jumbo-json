@@ -1,11 +1,9 @@
 import type { Frame } from './types.ts';
 import { decodeUtf8Slice } from './decode.ts';
-import { RunParser } from './run-parser.ts';
 import { FrameKind, ParserState } from './types.ts';
 
 export class ParserContext {
   chunkBaseOffset: number;
-  readonly runParser = new RunParser();
   numberOffset: number;
   frames: Frame[];
   state: ParserState[keyof ParserState];
@@ -21,6 +19,10 @@ export class ParserContext {
     this.stringChunks = [];
     this.numberChunks = [];
     this.parsingObjectKey = false;
+  }
+
+  get rootValue(): unknown {
+    return this.frames[0]!.value;
   }
 
   get isInArray() {

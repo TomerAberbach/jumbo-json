@@ -1,5 +1,6 @@
 import { ChunkParser } from './chunk-parser.ts';
-import type { ChunkParserOptions, PartialResult } from './chunk-parser.ts';
+import type { ChunkParserOptions } from './chunk-parser.ts';
+import type { PartialResult } from './types.ts';
 
 export type { PartialResult };
 

@@ -33,3 +33,9 @@ export const ParserState = {
   ExpectByteOrderMarkOrValue: 9,
 } as const;
 export type ParserState = typeof ParserState;
+
+export type PartialResult<T> =
+  /** Only whitespace could follow the input. */
+  | { complete: true; value: T }
+  /** `value` is `undefined` when the document has no value yet. */
+  | { complete: false; value: unknown };

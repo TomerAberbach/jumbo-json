@@ -3,23 +3,85 @@ import type { Literal } from './constants.ts';
 import { ParserContext } from './context.ts';
 import { characterAt, completeUtf8End, decodeUtf8Slice } from './decode.ts';
 import { ParseError } from './error.ts';
+import { RunParser } from './run-parser.ts';
 import { ParserState } from './types.ts';
+import type { PartialResult } from './types.ts';
 import { skipWhitespace } from './whitespace.ts';
 
 const asciiSlice = decodeUtf8Slice;
 
-/**
- * Returns the index of the first byte that wasn't consumed
- * @param ctx Current parser state
- * @param buf Buffer to read from
- * @param end Length of the buffer or subset of buffer to be read
- */
-export function tokenize(
+/** Parses a JSON document from consecutive buffers of its bytes. */
+export class Tokenizer {
+  private readonly ctx = new ParserContext();
+  private readonly runParser = new RunParser();
+
+  constructor({ allowByteOrderMark }: { allowByteOrderMark: boolean }) {
+    if (!allowByteOrderMark) {
+      this.ctx.state = ParserState.ExpectValue;
+    }
+  }
+
+  /** The number of bytes consumed from every buffer. */
+  get offset(): number {
+    return this.ctx.chunkBaseOffset;
+  }
+
+  /**
+   * Parses the bytes of `buf`.
+   *
+   * Returns the index of the first byte that wasn't consumed. The next buffer
+   * must start with that byte.
+   */
+  tokenize(buf: Uint8Array): number {
+    const consumed = tokenize(this.ctx, this.runParser, buf);
+    this.ctx.chunkBaseOffset += consumed;
+    return consumed;
+  }
+
+  /**
+   * Returns the document's value.
+   *
+   * @param unconsumed Bytes that {@link tokenize} left unconsumed
+   * @throws {ParseError} When the document is incomplete.
+   */
+  finish(unconsumed: Uint8Array): unknown {
+    const { ctx } = this;
+    // Only the end of the input shows that a root number has no more digits
+    if (ctx.state === ParserState.Number) {
+      commitNumber(ctx, ctx.getNumberSoFar());
+    }
+
+    if (ctx.state !== ParserState.Done) {
+      throw ParseError.unexpectedEndOfInput(
+        ctx.chunkBaseOffset + unconsumed.length,
+      );
+    }
+
+    return ctx.rootValue;
+  }
+
+  /**
+   * Returns the value of the document so far.
+   *
+   * @param unconsumed Bytes that {@link tokenize} left unconsumed
+   */
+  finishPartial<T>(unconsumed: Uint8Array): PartialResult<T> {
+    const { ctx } = this;
+    // Completing a cut off literal also reaches the done state
+    const complete = ctx.state === ParserState.Done;
+    commitPartialLeaf(ctx, unconsumed);
+    ctx.endContainers();
+    return { complete, value: ctx.rootValue as T };
+  }
+}
+
+const tokenize = (
   ctx: ParserContext,
+  runParser: RunParser,
   buf: Uint8Array,
-  end: number,
-): number {
-  ctx.runParser.startBuffer();
+): number => {
+  const end = buf.length;
+  runParser.startBuffer();
 
   let consumed = 0;
   while (consumed < end) {
@@ -54,7 +116,7 @@ export function tokenize(
         }
 
         if (ctx.isInArray) {
-          const runEnd = ctx.runParser.parse(ctx, buf, consumed, end);
+          const runEnd = runParser.parse(ctx, buf, consumed, end);
           if (runEnd > consumed) {
             consumed = runEnd;
             continue;
@@ -105,7 +167,7 @@ export function tokenize(
         if (consumed >= end) {
           return consumed;
         }
-        const runEnd = ctx.runParser.parse(ctx, buf, consumed, end);
+        const runEnd = runParser.parse(ctx, buf, consumed, end);
         if (runEnd > consumed) {
           consumed = runEnd;
           continue;
@@ -279,38 +341,12 @@ export function tokenize(
     );
   }
   return consumed;
-}
-
-/**
- * Commits the number that the input ends in, if any.
- *
- * @param ctx Current parser state
- * @param unconsumedLength Number of bytes that {@link tokenize} left unconsumed
- * @throws {ParseError} When the document is incomplete.
- */
-export const finish = (ctx: ParserContext, unconsumedLength: number): void => {
-  // Only the end of the input shows that a root number has no more digits
-  if (ctx.state === ParserState.Number) {
-    commitNumber(ctx, ctx.getNumberSoFar());
-  }
-
-  if (ctx.state !== ParserState.Done) {
-    throw ParseError.unexpectedEndOfInput(
-      ctx.chunkBaseOffset + unconsumedLength,
-    );
-  }
 };
 
-/**
- * Commits the leaf that the input ends in, if its value is already certain.
- * @param ctx Current parser state
- * @param buf Buffer of the bytes that {@link tokenize} left unconsumed
- * @param end Length of the buffer or subset of buffer to be read
- */
-export const finishPartial = (
+/** Commits the leaf that the input ends in, if its value is already certain. */
+const commitPartialLeaf = (
   ctx: ParserContext,
-  buf: Uint8Array,
-  end: number,
+  unconsumed: Uint8Array,
 ): void => {
   switch (ctx.state) {
     case ParserState.Number: {
@@ -324,10 +360,10 @@ export const finishPartial = (
 
     case ParserState.ExpectValue:
     case ParserState.ExpectValueOrClose: {
-      if (end === 0) break;
+      if (unconsumed.length === 0) break;
 
       // In these states, only the start of a literal is left unconsumed
-      ctx.commit(Literals[buf[0]!]!.value);
+      ctx.commit(Literals[unconsumed[0]!]!.value);
       break;
     }
   }
