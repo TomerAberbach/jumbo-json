@@ -1,11 +1,14 @@
 import { ParserContext } from './context.ts';
 import { ParseError } from './error.ts';
 import { InputBuffer } from './input-buffer.ts';
-import { finishPartial, tokenize } from './tokenize.ts';
+import { finishPartial, isContinuationByte, tokenize } from './tokenize.ts';
 import { ParserState } from './types.ts';
 
 // Runs of elements and members must be within a buffer to be parsed natively.
 const DEFAULT_MIN_JOINED_LENGTH = 64 * 1024;
+
+// Must exceed the length of any incomplete token that `tokenize` leaves.
+const COMPLETION_LENGTH = 16;
 
 interface ChunkParserOptions {
   /** Chunks are joined until they have at least this many bytes. */
@@ -46,11 +49,13 @@ export class ChunkParser {
       this.inputBuffer.push(chunk);
       return;
     }
-    if (chunk.length >= this.minJoinedLength) {
-      // Empties the buffer where possible, so a huge chunk isn't copied into it
+    if (chunk.length < this.minJoinedLength) {
+      this.inputBuffer.push(chunk);
       this.feedBufferedBytes();
+      return;
     }
-    this.feedChunk(chunk);
+    this.feedBufferedBytes();
+    this.feedLargeChunk(chunk);
   }
 
   finish<T>(): T {
@@ -91,20 +96,49 @@ export class ChunkParser {
     return { complete, value: this.ctx.frames[0]!.value as T };
   }
 
-  // Tokenizes directly from `chunk` when no bytes are buffered, so the input
-  // isn't copied into `inputBuffer`. Only the unconsumed tail (partial escapes
-  // or numbers) is buffered.
-  private feedChunk(chunk: Uint8Array): void {
-    if (this.inputBuffer.length === 0) {
-      const consumed = tokenize(this.ctx, chunk, chunk.length);
-      this.ctx.chunkBaseOffset += consumed;
-      if (consumed < chunk.length) {
-        this.inputBuffer.push(chunk.subarray(consumed));
-      }
-    } else {
-      this.inputBuffer.push(chunk);
-      this.feedBufferedBytes();
+  // Tokenizes directly from `chunk`, so it isn't copied into `inputBuffer`. Only
+  // the incomplete token it ends in is buffered.
+  private feedLargeChunk(chunk: Uint8Array): void {
+    const start = this.completeBufferedToken(chunk);
+    const rest = chunk.subarray(start);
+    if (rest.length === 0) {
+      return;
     }
+
+    const consumed = tokenize(this.ctx, rest, rest.length);
+    this.ctx.chunkBaseOffset += consumed;
+    this.inputBuffer.push(rest.subarray(consumed));
+  }
+
+  /**
+   * Tokenizes the buffered token, completed with the start of `chunk`.
+   *
+   * Returns the index in `chunk` of the first byte to tokenize next. Leaves bytes
+   * in `inputBuffer` only when that is the end of `chunk`.
+   */
+  private completeBufferedToken(chunk: Uint8Array): number {
+    const { inputBuffer } = this;
+    if (inputBuffer.length === 0) {
+      return 0;
+    }
+
+    let prefixLength = Math.min(COMPLETION_LENGTH, chunk.length);
+    // An error for a split character would contain only part of it
+    while (
+      prefixLength < COMPLETION_LENGTH + 3 &&
+      isContinuationByte(chunk[prefixLength]!)
+    ) {
+      prefixLength++;
+    }
+    inputBuffer.push(chunk.subarray(0, prefixLength));
+    this.feedBufferedBytes();
+
+    if (inputBuffer.length > prefixLength) {
+      return prefixLength;
+    }
+    const index = prefixLength - inputBuffer.length;
+    inputBuffer.shift(inputBuffer.length);
+    return index;
   }
 
   private feedBufferedBytes(isLastChunk = false): void {

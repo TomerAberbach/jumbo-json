@@ -528,5 +528,5 @@ const characterAt = (buf: Uint8Array, start: number, end: number): string => {
   return decodeUtf8Slice(buf, start, charEnd);
 };
 
-const isContinuationByte = (byte: number): boolean =>
+export const isContinuationByte = (byte: number): boolean =>
   byte >= 0x80 && byte < 0xc0;
