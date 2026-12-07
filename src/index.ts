@@ -81,23 +81,10 @@ const escapeLoneSurrogates = (text: string): string =>
  * the entire document in memory at once. Inputs at or below `streamingThreshold`
  * (default just under 512 MiB) are handed off to native `JSON.parse` for better performance.
  */
-function parse<T = unknown>(input: string): T;
-function parse<T = unknown>(
-  input: Uint8Array,
-  options?: Pick<ParseOptions, 'streamingThreshold'>,
-): T;
-function parse<T = unknown>(
-  input: Iterable<Uint8Array>,
-  options?: ParseOptions,
-): T;
-function parse<T = unknown>(
+const parse = <T = unknown>(
   input: string | Uint8Array | Iterable<Uint8Array>,
   options?: ParseOptions,
-): T;
-function parse<T = unknown>(
-  input: string | Uint8Array | Iterable<Uint8Array>,
-  options?: ParseOptions,
-): T {
+): T => {
   if (typeof input === 'string') {
     return JSON.parse(input);
   }
@@ -127,7 +114,7 @@ function parse<T = unknown>(
   }
 
   return pushChunks(input).finish();
-}
+};
 
 /**
  * Parses a JSON document from an asynchronous source.
@@ -141,25 +128,13 @@ function parse<T = unknown>(
  * the entire document in memory at once. Inputs at or below `streamingThreshold`
  * (default just under 512 MiB) are handed off to native `JSON.parse` for better performance.
  */
-async function parseAsync<T = unknown>(
-  input: Blob,
-  options?: Pick<ParseOptions, 'streamingThreshold'>,
-): Promise<T>;
-async function parseAsync<T = unknown>(
-  input: ReadableStream<Uint8Array>,
-  options?: ParseOptions,
-): Promise<T>;
-async function parseAsync<T = unknown>(
-  input: Blob | ReadableStream<Uint8Array>,
-  options?: ParseOptions,
-): Promise<T>;
-async function parseAsync<T = unknown>(
+const parseAsync = async <T = unknown>(
   input: Blob | ReadableStream<Uint8Array>,
   {
     sizeHint,
     streamingThreshold = DEFAULT_NATIVE_THRESHOLD,
   }: ParseOptions = {},
-): Promise<T> {
+): Promise<T> => {
   if (input instanceof Blob) {
     if (input.size <= streamingThreshold) {
       return JSON.parse(await input.text());
@@ -176,7 +151,7 @@ async function parseAsync<T = unknown>(
   const parser = new ChunkParser();
   await forEachChunk(input, (chunk) => parser.push(chunk));
   return parser.finish();
-}
+};
 
 /**
  * Parses the start of a JSON document from a synchronous source.
