@@ -258,7 +258,6 @@ const tokenize = (
       case ParserState.String: {
         let chunkStart = consumed;
         let i = consumed;
-        let stringClosed = false;
         for (; i < end; i++) {
           const char = buf[i]!;
           if (char === Byte.Backslash) {
@@ -311,9 +310,6 @@ const tokenize = (
               );
             }
           } else if (char === Byte.Quote) {
-            ctx.endString(buf, chunkStart, i);
-            consumed = i + 1;
-            stringClosed = true;
             break;
           } else if (char < 0x20) {
             throw ParseError.expected(
@@ -324,13 +320,16 @@ const tokenize = (
           }
         }
 
-        if (!stringClosed) {
+        if (i === end) {
           const charEnd = completeUtf8End(buf, chunkStart, i);
           if (charEnd > chunkStart) {
             ctx.addStringChunk(decodeUtf8Slice(buf, chunkStart, charEnd));
           }
           return charEnd;
         }
+
+        ctx.endString(buf, chunkStart, i);
+        consumed = i + 1;
         continue;
       }
     }
