@@ -34,6 +34,7 @@
     "prepublishOnly": "pnpm run clean && pnpm run build",
     "test": "node --test 'test/**/*.test.ts'",
     "test:watch": "node --test --watch 'test/**/*.test.ts'",
+    "typecheck": "tsgo -p tsconfig.json",
     "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
