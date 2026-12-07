@@ -1,11 +1,7 @@
 import { ParserContext } from './context.ts';
+import { isContinuationByte } from './decode.ts';
 import { InputBuffer } from './input-buffer.ts';
-import {
-  finish,
-  finishPartial,
-  isContinuationByte,
-  tokenize,
-} from './tokenize.ts';
+import { finish, finishPartial, tokenize } from './tokenize.ts';
 import { ParserState } from './types.ts';
 
 // Runs of elements and members must be within a buffer to be parsed natively.

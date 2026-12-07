@@ -1,7 +1,7 @@
 import { Byte, Literals, SimpleEscapeSequence } from './constants.ts';
 import type { Literal } from './constants.ts';
 import { ParserContext } from './context.ts';
-import { decodeUtf8Slice } from './decode.ts';
+import { characterAt, completeUtf8End, decodeUtf8Slice } from './decode.ts';
 import { ParseError } from './error.ts';
 import { ParserState } from './types.ts';
 import { skipWhitespace } from './whitespace.ts';
@@ -397,35 +397,3 @@ const byteOrderMarkPrefixLength = (buf: Uint8Array, end: number): number => {
   }
   return length;
 };
-
-/**
- * Returns `end`, or the start of the UTF-8 sequence that `end` truncates.
- */
-const completeUtf8End = (
-  buf: Uint8Array,
-  start: number,
-  end: number,
-): number => {
-  const earliestLead = Math.max(start, end - 3);
-  for (let i = end - 1; i >= earliestLead; i--) {
-    const byte = buf[i]!;
-    if (isContinuationByte(byte)) continue;
-
-    const sequenceLength =
-      byte >= 0xf0 ? 4 : byte >= 0xe0 ? 3 : byte >= 0xc0 ? 2 : 1;
-    return i + sequenceLength > end ? i : end;
-  }
-  return end;
-};
-
-const characterAt = (buf: Uint8Array, start: number, end: number): string => {
-  const maxCharEnd = Math.min(start + 4, end);
-  let charEnd = start + 1;
-  while (charEnd < maxCharEnd && isContinuationByte(buf[charEnd]!)) {
-    charEnd++;
-  }
-  return decodeUtf8Slice(buf, start, charEnd);
-};
-
-export const isContinuationByte = (byte: number): boolean =>
-  byte >= 0x80 && byte < 0xc0;
