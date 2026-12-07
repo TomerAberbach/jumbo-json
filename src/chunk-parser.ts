@@ -1,7 +1,11 @@
 import { ParserContext } from './context.ts';
-import { ParseError } from './error.ts';
 import { InputBuffer } from './input-buffer.ts';
-import { finishPartial, isContinuationByte, tokenize } from './tokenize.ts';
+import {
+  finish,
+  finishPartial,
+  isContinuationByte,
+  tokenize,
+} from './tokenize.ts';
 import { ParserState } from './types.ts';
 
 // Runs of elements and members must be within a buffer to be parsed natively.
@@ -79,15 +83,9 @@ export class ChunkParser {
       }
     }
 
-    this.feedBufferedBytes(true);
-    const { ctx, inputBuffer } = this;
-    if (inputBuffer.length > 0) {
-      throw ParseError.truncatedInput(ctx.chunkBaseOffset);
-    }
-
-    if (ctx.state !== ParserState.Done) {
-      throw ParseError.unexpectedEndOfInput(ctx.chunkBaseOffset);
-    }
+    this.feedBufferedBytes();
+    const { ctx } = this;
+    finish(ctx, this.inputBuffer.length);
 
     if (ctx.frames.length !== 1) {
       throw new Error(
@@ -148,14 +146,9 @@ export class ChunkParser {
     return index;
   }
 
-  private feedBufferedBytes(isLastChunk = false): void {
+  private feedBufferedBytes(): void {
     const { ctx, inputBuffer } = this;
-    const consumed = tokenize(
-      ctx,
-      inputBuffer.bytes,
-      inputBuffer.length,
-      isLastChunk,
-    );
+    const consumed = tokenize(ctx, inputBuffer.bytes, inputBuffer.length);
     ctx.chunkBaseOffset += consumed;
     inputBuffer.shift(consumed);
   }

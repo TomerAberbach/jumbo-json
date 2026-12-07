@@ -612,6 +612,12 @@ test('error for a long run of invalid UTF-8 contains at most four bytes of it', 
   });
 });
 
+for (const text of ['"ab\\', '"ab\\u00', '[tru', '[1,']) {
+  test(`incomplete document ${text} throws with the offset of its end`, () => {
+    assert.throws(() => parseInChunks(text), { offset: text.length });
+  });
+}
+
 describe('byte order mark', () => {
   for (const chunkSize of [1, 2, 3, 4]) {
     test(`at the start of a document in ${chunkSize}-byte chunks is ignored`, () => {
@@ -633,10 +639,14 @@ describe('byte order mark', () => {
     });
   }
 
-  for (const bytes of [[0xef], [0xef, 0xbb], [0xef, 0xbb, 0x31]]) {
+  for (const [bytes, offset] of [
+    [[0xef], 1],
+    [[0xef, 0xbb], 2],
+    [[0xef, 0xbb, 0x31], 0],
+  ] as const) {
     test(`incomplete as bytes ${bytes} throws`, () => {
       assert.throws(() => JumboJSON.parse([Uint8Array.from(bytes)].values()), {
-        offset: 0,
+        offset,
       });
     });
   }

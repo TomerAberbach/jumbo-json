@@ -24,19 +24,7 @@ export function tokenize(
   ctx: ParserContext,
   buf: Uint8Array,
   end: number,
-  isLastChunk: boolean = false,
 ): number {
-  // Numbers end implicitly at EOF. When the final tokenize call arrives with
-  // an empty buffer, the while loop below won't run, so we finalize here
-  if (isLastChunk && end === 0 && ctx.state === ParserState.Number) {
-    const str = ctx.getNumberSoFar();
-    if (!NUMBER_RE.test(str)) {
-      throw ParseError.expected(ctx.numberOffset, 'valid number', str);
-    }
-    ctx.commit(Number(str));
-    return 0;
-  }
-
   ctx.runParser.startBuffer();
 
   let consumed = 0;
@@ -45,7 +33,7 @@ export function tokenize(
       case ParserState.ExpectByteOrderMarkOrValue: {
         const length = byteOrderMarkPrefixLength(buf, end);
         const isTruncated = length === end && length < BYTE_ORDER_MARK.length;
-        if (isTruncated && !isLastChunk) {
+        if (isTruncated) {
           return consumed;
         }
         if (length === BYTE_ORDER_MARK.length) {
@@ -81,19 +69,19 @@ export function tokenize(
 
         const char = buf[consumed]!;
         if (char === Byte.LowerN) {
-          const next = parseNull(ctx, buf, consumed, end, isLastChunk);
+          const next = parseNull(ctx, buf, consumed, end);
           if (next === null) return consumed;
           consumed = next;
           ctx.commit(null);
           continue;
         } else if (char === Byte.LowerF) {
-          const next = parseFalse(ctx, buf, consumed, end, isLastChunk);
+          const next = parseFalse(ctx, buf, consumed, end);
           if (next === null) return consumed;
           consumed = next;
           ctx.commit(false);
           continue;
         } else if (char === Byte.LowerT) {
-          const next = parseTrue(ctx, buf, consumed, end, isLastChunk);
+          const next = parseTrue(ctx, buf, consumed, end);
           if (next === null) return consumed;
           consumed = next;
           ctx.commit(true);
@@ -244,12 +232,9 @@ export function tokenize(
           i++;
         }
 
-        if (i < end || isLastChunk) {
+        if (i < end) {
           const str = ctx.getNumberSoFar() + asciiSlice(buf, consumed, i);
-          if (!NUMBER_RE.test(str)) {
-            throw ParseError.expected(ctx.numberOffset, 'valid number', str);
-          }
-          ctx.commit(Number(str));
+          commitNumber(ctx, str);
           consumed = i;
         } else {
           ctx.addNumberChunk(asciiSlice(buf, consumed, i));
@@ -328,9 +313,6 @@ export function tokenize(
         }
 
         if (!stringClosed) {
-          if (isLastChunk) {
-            throw ParseError.unexpectedEndOfInput(ctx.chunkBaseOffset + i);
-          }
           const charEnd = completeUtf8End(buf, chunkStart, i);
           if (charEnd > chunkStart) {
             ctx.addStringChunk(decodeUtf8Slice(buf, chunkStart, charEnd));
@@ -348,6 +330,26 @@ export function tokenize(
   }
   return consumed;
 }
+
+/**
+ * Commits the number that the input ends in, if any.
+ *
+ * @param ctx Current parser state
+ * @param unconsumedLength Number of bytes that {@link tokenize} left unconsumed
+ * @throws {ParseError} When the document is incomplete.
+ */
+export const finish = (ctx: ParserContext, unconsumedLength: number): void => {
+  // Only the end of the input shows that a root number has no more digits
+  if (ctx.state === ParserState.Number) {
+    commitNumber(ctx, ctx.getNumberSoFar());
+  }
+
+  if (ctx.state !== ParserState.Done) {
+    throw ParseError.unexpectedEndOfInput(
+      ctx.chunkBaseOffset + unconsumedLength,
+    );
+  }
+};
 
 /**
  * Commits the leaf that the input ends in, if its value is already certain.
@@ -400,11 +402,8 @@ const parseTrue = (
   buf: Uint8Array,
   index: number,
   end: number,
-  isLastChunk: boolean,
 ): number | null => {
   if (index + 4 > end) {
-    if (isLastChunk)
-      throw ParseError.unexpectedEndOfInput(ctx.chunkBaseOffset + index);
     return null;
   }
   if (readUInt32LE(buf, index) !== StringBytes.TrueLE) {
@@ -425,11 +424,8 @@ const parseFalse = (
   buf: Uint8Array,
   index: number,
   end: number,
-  isLastChunk: boolean,
 ): number | null => {
   if (index + 5 > end) {
-    if (isLastChunk)
-      throw ParseError.unexpectedEndOfInput(ctx.chunkBaseOffset + index);
     return null;
   }
   if (
@@ -453,11 +449,8 @@ const parseNull = (
   buf: Uint8Array,
   index: number,
   end: number,
-  isLastChunk: boolean,
 ): number | null => {
   if (index + 4 > end) {
-    if (isLastChunk)
-      throw ParseError.unexpectedEndOfInput(ctx.chunkBaseOffset + index);
     return null;
   }
   if (readUInt32LE(buf, index) !== StringBytes.NullLE) {
@@ -471,6 +464,13 @@ const parseNull = (
 };
 
 const NUMBER_RE = /^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/;
+
+const commitNumber = (ctx: ParserContext, str: string): void => {
+  if (!NUMBER_RE.test(str)) {
+    throw ParseError.expected(ctx.numberOffset, 'valid number', str);
+  }
+  ctx.commit(Number(str));
+};
 
 const isNumberChar = (char: number): boolean =>
   (char >= Byte.Zero && char <= Byte.Nine) ||
