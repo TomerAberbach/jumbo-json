@@ -10,9 +10,13 @@ const DEFAULT_MIN_JOINED_LENGTH = 64 * 1024;
 // Must exceed the length of any incomplete token that `tokenize` leaves.
 const COMPLETION_LENGTH = 16;
 
-interface ChunkParserOptions {
+export interface ChunkParserOptions {
   /** Chunks are joined until they have at least this many bytes. */
   minJoinedLength?: number;
+  /** Replaces `minJoinedLength` until the first chunks are joined. */
+  minFirstJoinedLength?: number;
+  /** The number of bytes to allocate for joining chunks ahead of time. */
+  capacity?: number;
   allowByteOrderMark?: boolean;
 }
 
@@ -30,14 +34,19 @@ export type PartialResult<T> =
  */
 export class ChunkParser {
   private readonly ctx = new ParserContext();
-  private readonly inputBuffer = new InputBuffer();
+  private readonly inputBuffer: InputBuffer;
   private readonly minJoinedLength: number;
+  private currentMinJoinedLength: number;
 
   constructor({
     minJoinedLength = DEFAULT_MIN_JOINED_LENGTH,
+    minFirstJoinedLength = minJoinedLength,
+    capacity,
     allowByteOrderMark = true,
   }: ChunkParserOptions = {}) {
     this.minJoinedLength = minJoinedLength;
+    this.currentMinJoinedLength = minFirstJoinedLength;
+    this.inputBuffer = new InputBuffer(capacity);
     if (!allowByteOrderMark) {
       this.ctx.state = ParserState.ExpectValue;
     }
@@ -45,10 +54,11 @@ export class ChunkParser {
 
   /** Copies what it keeps of `chunk`, so the caller can overwrite it. */
   push(chunk: Uint8Array): void {
-    if (this.inputBuffer.length + chunk.length < this.minJoinedLength) {
+    if (this.inputBuffer.length + chunk.length < this.currentMinJoinedLength) {
       this.inputBuffer.push(chunk);
       return;
     }
+    this.currentMinJoinedLength = this.minJoinedLength;
     if (chunk.length < this.minJoinedLength) {
       this.inputBuffer.push(chunk);
       this.feedBufferedBytes();
@@ -64,7 +74,8 @@ export class ChunkParser {
       try {
         return parseNatively(this.inputBuffer);
       } catch {
-        // An error from `JSON.parse` lacks the byte offset
+        // An error from `JSON.parse` lacks the byte offset, and the document may
+        // exceed the engine's string size limit.
       }
     }
 
@@ -101,10 +112,6 @@ export class ChunkParser {
   private feedLargeChunk(chunk: Uint8Array): void {
     const start = this.completeBufferedToken(chunk);
     const rest = chunk.subarray(start);
-    if (rest.length === 0) {
-      return;
-    }
-
     const consumed = tokenize(this.ctx, rest, rest.length);
     this.ctx.chunkBaseOffset += consumed;
     this.inputBuffer.push(rest.subarray(consumed));
@@ -154,7 +161,7 @@ export class ChunkParser {
   }
 }
 
-export const parseNatively = <T>(inputBuffer: InputBuffer): T =>
+const parseNatively = <T>(inputBuffer: InputBuffer): T =>
   JSON.parse(
     new TextDecoder().decode(inputBuffer.bytes.subarray(0, inputBuffer.length)),
   );

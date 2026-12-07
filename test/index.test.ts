@@ -782,13 +782,47 @@ describe('sizeHint', () => {
     assert.deepEqual(value, [1, 2, 3]);
   });
 
+  for (const sizeHint of [-1, 0]) {
+    test(`of ${sizeHint} parses`, () => {
+      const value = JumboJSON.parse(strToIterable('[1,2,3]'), { sizeHint });
+
+      assert.deepEqual(value, [1, 2, 3]);
+    });
+  }
+
   test('above the maximum string length streams by default', () => {
     const sizeHint = constants.MAX_STRING_LENGTH + 1;
+    const chunks = function* () {
+      yield encoder.encode('?'.repeat(64 * 1024));
+      assert.fail('read past the invalid chunk');
+    };
+
+    assert.throws(() => JumboJSON.parse(chunks(), { sizeHint }), { offset: 0 });
+  });
+
+  test('at or below the streaming threshold throws with the byte offset', () => {
+    assert.throws(() => JumboJSON.parse(strToIterable('[?'), { sizeHint: 2 }), {
+      offset: 1,
+    });
+  });
+
+  test('below the size of bytes is ignored', () => {
+    const options = { sizeHint: 0, streamingThreshold: 0 };
 
     // Only streaming errors have an offset
-    assert.throws(() => JumboJSON.parse(strToIterable('?'), { sizeHint }), {
+    assert.throws(() => JumboJSON.parse(encoder.encode('?'), options), {
       offset: 0,
     });
+  });
+
+  test('below the size of a generator streams past the streaming threshold', () => {
+    const chunks = function* () {
+      yield encoder.encode('?'.repeat(64 * 1024));
+      assert.fail('read past the invalid chunk');
+    };
+    const options = { sizeHint: 1, streamingThreshold: 1024 };
+
+    assert.throws(() => JumboJSON.parse(chunks(), options), { offset: 0 });
   });
 });
 

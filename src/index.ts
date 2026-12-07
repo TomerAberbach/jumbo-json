@@ -1,6 +1,5 @@
-import { ChunkParser, parseNatively } from './chunk-parser.ts';
-import type { PartialResult } from './chunk-parser.ts';
-import { InputBuffer } from './input-buffer.ts';
+import { ChunkParser } from './chunk-parser.ts';
+import type { ChunkParserOptions, PartialResult } from './chunk-parser.ts';
 
 export type { PartialResult };
 
@@ -8,7 +7,7 @@ export type { PartialResult };
 const DEFAULT_NATIVE_THRESHOLD = 512 * 1024 * 1024 - 24;
 
 export interface ParseOptions {
-  /** Byte length of the stream, when known ahead of time. Used to decide whether to fall back to native `JSON.parse`. */
+  /** Byte length of an `Iterable` or stream, when known ahead of time. Used to decide whether to fall back to native `JSON.parse`. Ignored for a `Uint8Array`, array, or `Blob`, whose size is known. */
   sizeHint?: number;
   /** Inputs at or below this byte size are parsed with native `JSON.parse` instead of the streaming parser. A short `Iterable` or stream may be too, whatever its threshold. Defaults to V8's maximum string length, 24 bytes under 512 MiB. */
   streamingThreshold?: number;
@@ -37,9 +36,17 @@ const forEachChunk = async (
   }
 };
 
+const joinOptions = (
+  sizeHint: number | undefined,
+  streamingThreshold: number,
+): ChunkParserOptions =>
+  sizeHint !== undefined && sizeHint <= streamingThreshold
+    ? { minFirstJoinedLength: streamingThreshold + 1, capacity: sizeHint }
+    : {};
+
 const pushChunks = (
   input: Uint8Array | Iterable<Uint8Array>,
-  options?: { allowByteOrderMark: boolean },
+  options?: ChunkParserOptions,
 ): ChunkParser => {
   if (ArrayBuffer.isView(input)) {
     // Nothing follows to join
@@ -76,36 +83,23 @@ const escapeLoneSurrogates = (text: string): string =>
  */
 const parse = <T = unknown>(
   input: string | Uint8Array | Iterable<Uint8Array>,
-  options?: ParseOptions,
+  {
+    sizeHint,
+    streamingThreshold = DEFAULT_NATIVE_THRESHOLD,
+  }: ParseOptions = {},
 ): T => {
   if (typeof input === 'string') {
     return JSON.parse(input);
   }
 
-  // eslint-disable-next-line prefer-const
-  let { sizeHint, streamingThreshold = DEFAULT_NATIVE_THRESHOLD } =
-    options ?? {};
-
-  if (sizeHint === undefined) {
-    if (Array.isArray(input)) {
-      sizeHint = totalLength(input);
-    } else if (ArrayBuffer.isView(input)) {
-      sizeHint = input.byteLength;
-    }
+  if (ArrayBuffer.isView(input)) {
+    return input.byteLength <= streamingThreshold
+      ? JSON.parse(new TextDecoder().decode(input))
+      : pushChunks(input).finish();
   }
 
-  if (sizeHint !== undefined && sizeHint <= streamingThreshold) {
-    if (ArrayBuffer.isView(input)) {
-      return JSON.parse(new TextDecoder().decode(input));
-    }
-    const inputBuffer = new InputBuffer(Math.max(sizeHint, 1));
-    for (const chunk of input) {
-      inputBuffer.push(chunk);
-    }
-    return parseNatively(inputBuffer);
-  }
-
-  return pushChunks(input).finish();
+  const size = Array.isArray(input) ? totalLength(input) : sizeHint;
+  return pushChunks(input, joinOptions(size, streamingThreshold)).finish();
 };
 
 /**
@@ -131,16 +125,11 @@ const parseAsync = async <T = unknown>(
     if (input.size <= streamingThreshold) {
       return JSON.parse(await input.text());
     }
+    sizeHint = input.size;
     input = input.stream();
   }
 
-  if (sizeHint !== undefined && sizeHint <= streamingThreshold) {
-    const inputBuffer = new InputBuffer(Math.max(sizeHint, 1));
-    await forEachChunk(input, (chunk) => inputBuffer.push(chunk));
-    return parseNatively(inputBuffer);
-  }
-
-  const parser = new ChunkParser();
+  const parser = new ChunkParser(joinOptions(sizeHint, streamingThreshold));
   await forEachChunk(input, (chunk) => parser.push(chunk));
   return parser.finish();
 };

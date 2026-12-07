@@ -5,7 +5,8 @@ export class InputBuffer {
   // A large chunk is tokenized without being buffered, so the buffer may only
   // hold small unconsumed tails. Start small and grow on demand.
   constructor(capacity = 1024) {
-    this._buf = new Uint8Array(capacity);
+    // Doubling a capacity of zero would never grow it
+    this._buf = new Uint8Array(Math.max(capacity, 1));
     this._len = 0;
   }
 
