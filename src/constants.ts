@@ -42,12 +42,6 @@ export const Byte = {
   LowerU: 0x75, // u -> unicode escape
 } as const;
 
-export const StringBytes = {
-  TrueLE: 0x65757274, // bytes: t r u e
-  NullLE: 0x6c6c756e, // bytes: n u l l
-  FalsLE: 0x736c6166, // bytes: f a l s
-};
-
 export const SimpleEscapeSequence: Record<number, string | undefined> = {
   [Byte.Quote]: '"',
   [Byte.Backslash]: '\\',
@@ -57,4 +51,16 @@ export const SimpleEscapeSequence: Record<number, string | undefined> = {
   [Byte.LowerN]: '\n',
   [Byte.LowerR]: '\r',
   [Byte.LowerT]: '\t',
+};
+
+export interface Literal {
+  text: string;
+  value: boolean | null;
+}
+
+/** Indexed by first byte. */
+export const Literals: Record<number, Literal | undefined> = {
+  [Byte.LowerT]: { text: 'true', value: true },
+  [Byte.LowerF]: { text: 'false', value: false },
+  [Byte.LowerN]: { text: 'null', value: null },
 };

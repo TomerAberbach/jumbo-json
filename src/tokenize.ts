@@ -1,16 +1,10 @@
-import { Byte, SimpleEscapeSequence, StringBytes } from './constants.ts';
+import { Byte, Literals, SimpleEscapeSequence } from './constants.ts';
+import type { Literal } from './constants.ts';
 import { ParserContext } from './context.ts';
 import { decodeUtf8Slice } from './decode.ts';
 import { ParseError } from './error.ts';
 import { ParserState } from './types.ts';
 import { skipWhitespace } from './whitespace.ts';
-
-const readUInt32LE = (buf: Uint8Array, index: number): number =>
-  (buf[index]! |
-    (buf[index + 1]! << 8) |
-    (buf[index + 2]! << 16) |
-    (buf[index + 3]! << 24)) >>>
-  0;
 
 const asciiSlice = decodeUtf8Slice;
 
@@ -68,25 +62,7 @@ export function tokenize(
         }
 
         const char = buf[consumed]!;
-        if (char === Byte.LowerN) {
-          const next = parseNull(ctx, buf, consumed, end);
-          if (next === null) return consumed;
-          consumed = next;
-          ctx.commit(null);
-          continue;
-        } else if (char === Byte.LowerF) {
-          const next = parseFalse(ctx, buf, consumed, end);
-          if (next === null) return consumed;
-          consumed = next;
-          ctx.commit(false);
-          continue;
-        } else if (char === Byte.LowerT) {
-          const next = parseTrue(ctx, buf, consumed, end);
-          if (next === null) return consumed;
-          consumed = next;
-          ctx.commit(true);
-          continue;
-        } else if (char === Byte.Quote) {
+        if (char === Byte.Quote) {
           consumed += 1;
           ctx.startString();
           continue;
@@ -110,6 +86,14 @@ export function tokenize(
           (char >= Byte.Zero && char <= Byte.Nine)
         ) {
           ctx.startNumber(ctx.chunkBaseOffset + consumed);
+          continue;
+        }
+
+        const literal = Literals[char];
+        if (literal !== undefined) {
+          const next = parseLiteral(ctx, buf, consumed, end, literal);
+          if (next === consumed) return consumed;
+          consumed = next;
           continue;
         }
         break;
@@ -376,91 +360,40 @@ export const finishPartial = (
     case ParserState.ExpectValueOrClose: {
       if (end === 0) break;
 
-      // In these states, only a literal is left unconsumed
-      const str = decodeUtf8Slice(buf, 0, end);
-      const [text, value] = LITERALS.find(([text]) => text[0] === str[0])!;
-      if (!text.startsWith(str)) {
-        throw ParseError.expected(ctx.chunkBaseOffset, text, str);
-      }
-      ctx.commit(value);
+      // In these states, only the start of a literal is left unconsumed
+      ctx.commit(Literals[buf[0]!]!.value);
       break;
     }
   }
 };
 
-const LITERALS = [
-  ['true', true],
-  ['false', false],
-  ['null', null],
-] as const;
-
 /**
- * Returns the new index or null if more bytes are needed.
+ * Commits the literal at `start`.
+ *
+ * Returns the index after the literal, or `start` when more bytes are needed.
  */
-const parseTrue = (
+const parseLiteral = (
   ctx: ParserContext,
   buf: Uint8Array,
-  index: number,
+  start: number,
   end: number,
-): number | null => {
-  if (index + 4 > end) {
-    return null;
+  { text, value }: Literal,
+): number => {
+  const literalEnd = start + text.length;
+  const availableEnd = Math.min(literalEnd, end);
+  for (let i = start; i < availableEnd; i++) {
+    if (buf[i] !== text.charCodeAt(i - start)) {
+      throw ParseError.expected(
+        ctx.chunkBaseOffset + start,
+        text,
+        decodeUtf8Slice(buf, start, completeUtf8End(buf, start, availableEnd)),
+      );
+    }
   }
-  if (readUInt32LE(buf, index) !== StringBytes.TrueLE) {
-    throw ParseError.expected(
-      ctx.chunkBaseOffset + index,
-      'true',
-      buf.subarray(index, index + 4),
-    );
-  }
-  return index + 4;
-};
+  if (literalEnd > end) return start;
 
-/**
- * Returns the new index or null if more bytes are needed.
- */
-const parseFalse = (
-  ctx: ParserContext,
-  buf: Uint8Array,
-  index: number,
-  end: number,
-): number | null => {
-  if (index + 5 > end) {
-    return null;
-  }
-  if (
-    readUInt32LE(buf, index) !== StringBytes.FalsLE ||
-    buf[index + 4] !== Byte.LowerE
-  ) {
-    throw ParseError.expected(
-      ctx.chunkBaseOffset + index,
-      'false',
-      buf.subarray(index, index + 5),
-    );
-  }
-  return index + 5;
-};
-
-/**
- * Returns the new index or null if more bytes are needed.
- */
-const parseNull = (
-  ctx: ParserContext,
-  buf: Uint8Array,
-  index: number,
-  end: number,
-): number | null => {
-  if (index + 4 > end) {
-    return null;
-  }
-  if (readUInt32LE(buf, index) !== StringBytes.NullLE) {
-    throw ParseError.expected(
-      ctx.chunkBaseOffset + index,
-      'null',
-      buf.subarray(index, index + 4),
-    );
-  }
-  return index + 4;
+  ctx.commit(value);
+  return literalEnd;
 };
 
 const NUMBER_RE = /^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/;

@@ -9,13 +9,10 @@ export class ParseError extends SyntaxError {
   static expected(
     offset: number,
     expected: string | number,
-    actual: string | Uint8Array,
+    actual: string,
   ): ParseError {
     if (typeof expected === 'number') {
       expected = String.fromCharCode(expected);
-    }
-    if (actual instanceof Uint8Array) {
-      actual = new TextDecoder().decode(actual);
     }
     return new ParseError(
       offset,
