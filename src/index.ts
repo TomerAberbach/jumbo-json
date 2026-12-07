@@ -14,15 +14,8 @@ export interface ParseOptions {
   streamingThreshold?: number;
 }
 
-function concatUint8Arrays(chunks: Uint8Array[]): Uint8Array {
-  const concatenated = new Uint8Array(chunks.reduce((n, c) => n + c.length, 0));
-  let offset = 0;
-  for (const chunk of chunks) {
-    concatenated.set(chunk, offset);
-    offset += chunk.length;
-  }
-  return concatenated;
-}
+const totalLength = (chunks: Uint8Array[]): number =>
+  chunks.reduce((length, chunk) => length + chunk.length, 0);
 
 const forEachChunk = async (
   stream: ReadableStream<Uint8Array>,
@@ -95,8 +88,7 @@ const parse = <T = unknown>(
 
   if (sizeHint === undefined) {
     if (Array.isArray(input)) {
-      input = concatUint8Arrays(input);
-      sizeHint = input.byteLength;
+      sizeHint = totalLength(input);
     } else if (ArrayBuffer.isView(input)) {
       sizeHint = input.byteLength;
     }

@@ -767,6 +767,14 @@ describe('reused buffer', () => {
   });
 });
 
+test('array of chunks too large for one buffer is parsed chunk by chunk', () => {
+  const invalidChunk = encoder.encode('?'.repeat(64 * 1024));
+  const largeChunk = new Uint8Array(64 * 1024 * 1024);
+  const chunks = Array<Uint8Array>(100_000).fill(largeChunk);
+
+  assert.throws(() => JumboJSON.parse([invalidChunk, ...chunks]), SyntaxError);
+});
+
 describe('sizeHint', () => {
   test('generator at or below the streaming threshold parses', () => {
     const value = JumboJSON.parse(strToIterable('[1,2,3]'), { sizeHint: 7 });
