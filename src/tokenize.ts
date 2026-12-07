@@ -74,7 +74,7 @@ export function tokenize(
           char === Byte.RightBracket &&
           ctx.state === ParserState.ExpectValueOrClose
         ) {
-          ctx.endArray();
+          ctx.endContainer();
           consumed += 1;
           continue;
         } else if (char === Byte.LeftBrace) {
@@ -99,34 +99,7 @@ export function tokenize(
         break;
       }
 
-      case ParserState.ExpectKeyOrClose: {
-        consumed = skipWhitespace(buf, consumed, end);
-        if (consumed >= end) {
-          return consumed;
-        }
-        const runEnd = ctx.runParser.parse(ctx, buf, consumed, end);
-        if (runEnd > consumed) {
-          consumed = runEnd;
-          continue;
-        }
-
-        const char = buf[consumed]!;
-        if (char === Byte.RightBrace) {
-          ctx.endObject();
-          consumed += 1;
-        } else if (char === Byte.Quote) {
-          consumed += 1;
-          ctx.startObjectKey();
-        } else {
-          throw ParseError.expected(
-            ctx.chunkBaseOffset + consumed,
-            '"',
-            characterAt(buf, consumed, end),
-          );
-        }
-        continue;
-      }
-
+      case ParserState.ExpectKeyOrClose:
       case ParserState.ExpectKey: {
         consumed = skipWhitespace(buf, consumed, end);
         if (consumed >= end) {
@@ -142,6 +115,12 @@ export function tokenize(
         if (char === Byte.Quote) {
           consumed += 1;
           ctx.startObjectKey();
+        } else if (
+          char === Byte.RightBrace &&
+          ctx.state === ParserState.ExpectKeyOrClose
+        ) {
+          ctx.endContainer();
+          consumed += 1;
         } else {
           throw ParseError.expected(
             ctx.chunkBaseOffset + consumed,
@@ -177,35 +156,22 @@ export function tokenize(
         }
 
         const char = buf[consumed]!;
+        const { isInArray } = ctx;
+        const close = isInArray ? Byte.RightBracket : Byte.RightBrace;
         if (char === Byte.Comma) {
           consumed += 1;
-          ctx.state = ctx.isInArray
+          ctx.state = isInArray
             ? ParserState.ExpectValue
             : ParserState.ExpectKey;
-        } else if (ctx.isInArray) {
-          if (char === Byte.RightBracket) {
-            ctx.endArray();
-            consumed += 1;
-          } else {
-            throw ParseError.expected(
-              ctx.chunkBaseOffset + consumed,
-              ']',
-              characterAt(buf, consumed, end),
-            );
-          }
-        } else if (ctx.isInObject) {
-          if (char === Byte.RightBrace) {
-            ctx.endObject();
-            consumed += 1;
-          } else {
-            throw ParseError.expected(
-              ctx.chunkBaseOffset + consumed,
-              '}',
-              characterAt(buf, consumed, end),
-            );
-          }
+        } else if (char === close) {
+          ctx.endContainer();
+          consumed += 1;
         } else {
-          throw new Error('Unreachable');
+          throw ParseError.expected(
+            ctx.chunkBaseOffset + consumed,
+            close,
+            characterAt(buf, consumed, end),
+          );
         }
         continue;
       }
