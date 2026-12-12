@@ -1,5 +1,6 @@
 import { ChunkParser } from './chunk-parser.ts';
 import type { ChunkParserOptions } from './chunk-parser.ts';
+import { parseCompleteNatively } from './native.ts';
 import type { PartialResult } from './types.ts';
 
 export type { PartialResult };
@@ -10,7 +11,7 @@ const DEFAULT_NATIVE_THRESHOLD = 512 * 1024 * 1024 - 24;
 export interface ParseOptions {
   /** Byte length of an `Iterable` or stream, when known ahead of time. Used to decide whether to fall back to native `JSON.parse`. Ignored for a `Uint8Array`, array, or `Blob`, whose size is known. */
   sizeHint?: number;
-  /** Inputs at or below this byte size are parsed with native `JSON.parse` instead of the streaming parser. A short `Iterable` or stream may be too, whatever its threshold. Defaults to V8's maximum string length, 24 bytes under 512 MiB. */
+  /** Inputs at or below this byte size are parsed with native `JSON.parse` instead of the streaming parser. Whatever the threshold, `parse` and `parseAsync` may do the same for a short `Iterable` or stream, and `parse` does for every string. `parsePartial` compares a string's `length` instead of its byte size. Defaults to V8's maximum string length, 24 bytes under 512 MiB. */
   streamingThreshold?: number;
 }
 
@@ -144,18 +145,42 @@ const parseAsync = async <T = unknown>(
  *
  * A document that is only a number is complete once whitespace follows it.
  *
+ * Like `parse`, hands inputs at or below `streamingThreshold` off to native
+ * `JSON.parse`, and parses them again when they are not a complete document.
+ *
  * @throws {SyntaxError} When no continuation would make the document valid.
  */
 const parsePartial = <T = unknown>(
   input: string | Uint8Array | Iterable<Uint8Array>,
+  {
+    sizeHint,
+    streamingThreshold = DEFAULT_NATIVE_THRESHOLD,
+  }: ParseOptions = {},
 ): PartialResult<T> => {
   if (typeof input === 'string') {
+    const result = parseCompleteNatively<T>(input, streamingThreshold);
+    if (result !== undefined) {
+      return result;
+    }
+
     const bytes = new TextEncoder().encode(escapeLoneSurrogates(input));
     // As in `JSON.parse`, only bytes can start with a byte order mark
-    return pushChunks(bytes, { allowByteOrderMark: false }).finishPartial();
+    return pushChunks(bytes, { allowByteOrderMark: false }).finishPartial(
+      streamingThreshold,
+    );
   }
 
-  return pushChunks(input).finishPartial();
+  if (ArrayBuffer.isView(input)) {
+    return (
+      parseCompleteNatively<T>(input, streamingThreshold) ??
+      pushChunks(input).finishPartial(streamingThreshold)
+    );
+  }
+
+  const size = Array.isArray(input) ? totalLength(input) : sizeHint;
+  return pushChunks(input, joinOptions(size, streamingThreshold)).finishPartial(
+    streamingThreshold,
+  );
 };
 
 /**
@@ -166,11 +191,23 @@ const parsePartial = <T = unknown>(
  */
 const parsePartialAsync = async <T = unknown>(
   input: Blob | ReadableStream<Uint8Array>,
+  {
+    sizeHint,
+    streamingThreshold = DEFAULT_NATIVE_THRESHOLD,
+  }: ParseOptions = {},
 ): Promise<PartialResult<T>> => {
-  const parser = new ChunkParser();
-  const stream = input instanceof Blob ? input.stream() : input;
-  await forEachChunk(stream, (chunk) => parser.push(chunk));
-  return parser.finishPartial();
+  if (input instanceof Blob) {
+    if (input.size <= streamingThreshold) {
+      const bytes = new Uint8Array(await input.arrayBuffer());
+      return parsePartial(bytes, { streamingThreshold });
+    }
+    sizeHint = input.size;
+    input = input.stream();
+  }
+
+  const parser = new ChunkParser(joinOptions(sizeHint, streamingThreshold));
+  await forEachChunk(input, (chunk) => parser.push(chunk));
+  return parser.finishPartial(streamingThreshold);
 };
 
 export const JumboJSON = {

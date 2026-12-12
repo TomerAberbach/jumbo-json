@@ -1,5 +1,6 @@
 import { isContinuationByte } from './decode.ts';
 import { InputBuffer } from './input-buffer.ts';
+import { parseCompleteNatively, parseNatively } from './native.ts';
 import { Tokenizer } from './tokenizer.ts';
 import type { PartialResult } from './types.ts';
 
@@ -61,12 +62,11 @@ export class ChunkParser {
 
   finish<T>(): T {
     if (this.tokenizer.offset === 0) {
-      // The whole document is in the buffer
-      try {
-        return JSON.parse(new TextDecoder().decode(this.inputBuffer.bytes));
-      } catch {
-        // An error from `JSON.parse` lacks the byte offset, and the document may
-        // exceed the engine's string size limit.
+      // The whole document is in the buffer. An error from `JSON.parse` lacks the
+      // byte offset, so the tokenizer parses a rejected document again.
+      const value = parseNatively(this.inputBuffer.bytes);
+      if (value !== undefined) {
+        return value as T;
       }
     }
 
@@ -74,7 +74,19 @@ export class ChunkParser {
     return this.tokenizer.finish(this.inputBuffer.bytes) as T;
   }
 
-  finishPartial<T>(): PartialResult<T> {
+  /** Tries `JSON.parse` only for an input of at most `maxNativeLength` bytes. */
+  finishPartial<T>(maxNativeLength: number): PartialResult<T> {
+    if (this.tokenizer.offset === 0) {
+      // The whole input is in the buffer
+      const result = parseCompleteNatively<T>(
+        this.inputBuffer.bytes,
+        maxNativeLength,
+      );
+      if (result !== undefined) {
+        return result;
+      }
+    }
+
     this.feedBufferedBytes();
     return this.tokenizer.finishPartial(this.inputBuffer.bytes);
   }

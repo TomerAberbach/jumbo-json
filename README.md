@@ -139,6 +139,11 @@ Input that no continuation would make valid, such as `[1,]`, throws a
 `SyntaxError`. `parsePartialAsync` also rejects if the stream errors, such as when
 a connection drops.
 
+Both methods [fall back to `JSON.parse`](#automatic-fallback-to-jsonparse) with the
+same `sizeHint` and `streamingThreshold` options, so a complete document parses
+nearly as fast as with `parse`. An incomplete document is parsed twice and takes
+more memory. Set `streamingThreshold` to `0` when most documents are incomplete.
+
 ### Parse from a stream
 
 ```js

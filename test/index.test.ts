@@ -1,8 +1,10 @@
 import { constants } from 'node:buffer';
 import { describe, test } from 'node:test';
+import type { TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import * as fc from 'fast-check';
 import { JumboJSON } from '../src/index.ts';
+import type { ParseOptions } from '../src/index.ts';
 import { corruptedJsonText, jsonText } from './arbitraries.ts';
 import {
   parseInChunks,
@@ -908,9 +910,10 @@ describe('partial', () => {
         JumboJSON.parsePartial(strToIterable(text, 1)),
         await JumboJSON.parsePartialAsync(new Blob([text])),
         await JumboJSON.parsePartialAsync(strToStream(text, 1)),
+        parsePartialInChunks(text, 1),
       ];
 
-      assert.deepStrictEqual(results, Array(5).fill(expected));
+      assert.deepStrictEqual(results, Array(6).fill(expected));
     });
   }
 
@@ -938,6 +941,62 @@ describe('partial', () => {
       });
     }
   }
+
+  describe('native parsing', () => {
+    const text = JSON.stringify(Array(40_000).fill('ab'));
+    const bytes = encoder.encode(text);
+
+    const isParsedNatively = async (
+      t: TestContext,
+      parsePartial: () => unknown,
+    ): Promise<boolean> => {
+      const parse = t.mock.method(JSON, 'parse');
+      await parsePartial();
+      return parse.mock.calls.some((call) => call.arguments[0] === text);
+    };
+
+    for (const [source, parsePartial] of [
+      ['string', (options) => JumboJSON.parsePartial(text, options)],
+      ['Uint8Array', (options) => JumboJSON.parsePartial(bytes, options)],
+      ['array', (options) => JumboJSON.parsePartial([bytes], options)],
+      [
+        'iterable',
+        (options) => JumboJSON.parsePartial(strToIterable(text, 1000), options),
+      ],
+      [
+        'Blob',
+        (options) => JumboJSON.parsePartialAsync(new Blob([text]), options),
+      ],
+      [
+        'stream',
+        (options) =>
+          JumboJSON.parsePartialAsync(strToStream(text, 1000), options),
+      ],
+    ] as [string, (options: ParseOptions) => unknown][]) {
+      for (const [streamingThreshold, expected] of [
+        [bytes.length, true],
+        [bytes.length - 1, false],
+      ] as const) {
+        test(`${source} of ${bytes.length} bytes with a threshold of ${streamingThreshold} is ${expected ? '' : 'not '}parsed natively`, async (t) => {
+          const options = { sizeHint: bytes.length, streamingThreshold };
+
+          const isNative = await isParsedNatively(t, () =>
+            parsePartial(options),
+          );
+
+          assert.equal(isNative, expected);
+        });
+      }
+    }
+
+    test('short iterable over the threshold is not parsed natively', async (t) => {
+      const parse = t.mock.method(JSON, 'parse');
+
+      JumboJSON.parsePartial(strToIterable('["a"]'), { streamingThreshold: 0 });
+
+      assert.equal(parse.mock.callCount(), 0);
+    });
+  });
 
   test('multi-byte character cut off at the end of the input is dropped', () => {
     const bytes = encoder.encode('["a","😀').subarray(0, -2);
@@ -973,8 +1032,8 @@ describe('properties', () => {
 
   test('terminated document partially parses to the same value as JSON.parse', () => {
     fc.assert(
-      fc.property(jsonText, (text) => {
-        const result = JumboJSON.parsePartial(`${text} `);
+      fc.property(jsonText, chunkSize, (text, chunkSize) => {
+        const result = parsePartialInChunks(`${text} `, chunkSize);
 
         assert.deepStrictEqual(result, {
           complete: true,

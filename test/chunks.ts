@@ -27,4 +27,4 @@ export const parseInChunks = (text: string, chunkSize?: number): unknown =>
 export const parsePartialInChunks = (
   text: string,
   chunkSize?: number,
-): unknown => pushChunks(text, chunkSize).finishPartial();
+): unknown => pushChunks(text, chunkSize).finishPartial(Infinity);
