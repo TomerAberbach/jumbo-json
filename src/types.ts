@@ -37,5 +37,15 @@ export type ParserState = typeof ParserState;
 export type PartialResult<T> =
   /** Only whitespace could follow the input. */
   | { complete: true; value: T }
-  /** `value` is `undefined` when the document has no value yet. */
-  | { complete: false; value: unknown };
+  | {
+      complete: false;
+      /** `undefined` when the document has no value yet. */
+      value: unknown;
+      /**
+       * The keys and indexes from `value` to the innermost array or object that
+       * has not ended. Every array and object outside this path is complete.
+       *
+       * Empty when that is `value` itself, or when no array or object is open.
+       */
+      path: (string | number)[];
+    };

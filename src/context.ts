@@ -29,6 +29,22 @@ export class ParserContext {
     return this.frames[this.frames.length - 1]?.kind === FrameKind.Array;
   }
 
+  /** The keys and indexes from the root value to the current array or object. */
+  get path(): (string | number)[] {
+    const path: (string | number)[] = [];
+    // The last frame has no unfinished child
+    for (let i = 1; i < this.frames.length - 1; i++) {
+      const frame = this.frames[i]!;
+      if (frame.kind === FrameKind.Array) {
+        // A child is pushed once it ends
+        path.push(frame.value.length);
+      } else if (frame.kind === FrameKind.Object) {
+        path.push(frame.pendingKey);
+      }
+    }
+    return path;
+  }
+
   startArray() {
     this.frames.push({ kind: FrameKind.Array, value: [] });
     this.state = ParserState.ExpectValueOrClose;

@@ -67,11 +67,14 @@ export class Tokenizer {
    */
   finishPartial<T>(unconsumed: Uint8Array): PartialResult<T> {
     const { ctx } = this;
-    // Completing a cut off literal also reaches the done state
-    const complete = ctx.state === ParserState.Done;
+    if (ctx.state === ParserState.Done) {
+      return { complete: true, value: ctx.rootValue as T };
+    }
+
     commitPartialLeaf(ctx, unconsumed);
+    const { path } = ctx;
     ctx.endContainers();
-    return { complete, value: ctx.rootValue as T };
+    return { complete: false, value: ctx.rootValue, path };
   }
 }
 

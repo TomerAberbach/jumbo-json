@@ -109,7 +109,7 @@ document may be cut off:
 
 ```js
 JumboJSON.parsePartial('{"users":[{"id":1,"name":"Al');
-// { complete: false, value: { users: [{ id: 1 }] } }
+// { complete: false, value: { users: [{ id: 1 }] }, path: ['users', 0] }
 
 JumboJSON.parsePartial('{"users":[{"id":1,"name":"Al"}]}');
 // { complete: true, value: { users: [{ id: 1, name: 'Al' }] } }
@@ -117,6 +117,11 @@ JumboJSON.parsePartial('{"users":[{"id":1,"name":"Al"}]}');
 
 `complete` is whether the document has ended, so that only whitespace could follow
 it.
+
+`path` contains the keys and indexes from `value` to the innermost array or object
+that has not ended. Here `users[0]` is missing at least its `name`. The path of
+`{"users":[{"id":1},` is `['users']`, because every user in it is complete. The
+path is empty when only `value` itself has not ended.
 
 Incomplete arrays and objects are kept. An incomplete string or number is
 dropped, and an incomplete `true`, `false`, or `null` is completed:
